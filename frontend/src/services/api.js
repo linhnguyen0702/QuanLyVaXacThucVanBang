@@ -144,7 +144,9 @@ export const api = {
   },
 
   getStatsSummary: async () => {
-    const res = await fetch(`${API_BASE_URL}/certificates/stats/summary`);
+    const res = await fetch(`${API_BASE_URL}/certificates/stats/summary`, {
+      headers: getHeaders()
+    });
     return res.json();
   },
 
@@ -252,7 +254,9 @@ export const api = {
   // Programs
   getPrograms: async (params = {}) => {
     const query = new URLSearchParams(params).toString();
-    const res = await fetch(`${API_BASE_URL}/programs?${query}`);
+    const res = await fetch(`${API_BASE_URL}/programs?${query}`, {
+      headers: getHeaders()
+    });
     return res.json();
   },
 

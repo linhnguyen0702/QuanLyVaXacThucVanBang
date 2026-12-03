@@ -1,6 +1,12 @@
 const db = require('../config/database');
 const { getPagination } = require('../utils/pagination');
 
+const parseBoolean = (value) => {
+  if (value === true || value === 1 || value === '1' || value === 'true') return true;
+  if (value === false || value === 0 || value === '0' || value === 'false') return false;
+  return null;
+};
+
 // @desc    Get list of all schools
 // @route   GET /api/schools
 // @access  Public
@@ -9,30 +15,36 @@ exports.getSchools = async (req, res, next) => {
     const { search, school_type } = req.query;
     const pagination = getPagination(req.query);
 
-    let query = 'SELECT * FROM schools WHERE 1=1';
+    let query = `
+      SELECT s.*,
+             (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id) AS certificate_count
+      FROM schools s
+      WHERE 1=1
+    `;
     const params = [];
 
     if (search) {
-      query += ' AND (school_name LIKE ? OR school_code LIKE ?)';
+      query += ' AND (s.school_name LIKE ? OR s.school_code LIKE ?)';
       params.push(`%${search}%`, `%${search}%`);
     }
 
     if (school_type) {
-      query += ' AND school_type = ?';
+      query += ' AND s.school_type = ?';
       params.push(school_type);
     }
 
-    query += ' ORDER BY created_at DESC';
+    query += ' ORDER BY s.created_at DESC';
 
     let total;
     let verifiedTotal;
     if (pagination.requested) {
       const countQuery = `
         SELECT COUNT(*) AS total,
-               COALESCE(SUM(CASE WHEN is_verified = TRUE THEN 1 ELSE 0 END), 0) AS verified_total
-        FROM schools WHERE 1=1
-        ${search ? 'AND (school_name LIKE ? OR school_code LIKE ?)' : ''}
-        ${school_type ? 'AND school_type = ?' : ''}
+               COALESCE(SUM(CASE WHEN s.is_verified = TRUE THEN 1 ELSE 0 END), 0) AS verified_total
+        FROM schools s
+        WHERE 1=1
+        ${search ? 'AND (s.school_name LIKE ? OR s.school_code LIKE ?)' : ''}
+        ${school_type ? 'AND s.school_type = ?' : ''}
       `;
       const [countRows] = await db.query(countQuery, params);
       total = countRows[0] ? countRows[0].total : 0;
@@ -44,7 +56,7 @@ exports.getSchools = async (req, res, next) => {
     const [schools] = await db.query(query, params);
     if (total === undefined) total = schools.length;
     if (verifiedTotal === undefined) {
-      verifiedTotal = schools.filter((school) => school.is_verified).length;
+      verifiedTotal = schools.filter((school) => parseBoolean(school.is_verified) === true).length;
     }
 
     res.json({
@@ -68,7 +80,13 @@ exports.getSchoolById = async (req, res, next) => {
   try {
     const { id } = req.params;
 
-    const [rows] = await db.query('SELECT * FROM schools WHERE id = ?', [id]);
+    const [rows] = await db.query(
+      `SELECT s.*,
+              (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id) AS certificate_count
+       FROM schools s
+       WHERE s.id = ?`,
+      [id]
+    );
 
     if (rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thông tin cơ sở giáo dục.' });
@@ -89,12 +107,27 @@ exports.getSchoolById = async (req, res, next) => {
 exports.createSchool = async (req, res, next) => {
   try {
     const {
-      school_name, school_code, school_type, establishment_year,
-      license_number, website, logo_url, description, wallet_address
+      user_id, school_name, school_code, school_type, establishment_year,
+      license_number, website, logo_url, description, wallet_address, is_verified
     } = req.body;
 
     if (!school_name || !school_code) {
       return res.status(400).json({ success: false, message: 'Vui lòng cung cấp Tên trường và Mã trường.' });
+    }
+    const schoolIsVerified = is_verified === undefined ? false : parseBoolean(is_verified);
+    if (schoolIsVerified === null) {
+      return res.status(400).json({ success: false, message: 'Trạng thái xác minh không hợp lệ.' });
+    }
+    let schoolUserId = null;
+    if (user_id !== undefined && user_id !== null && user_id !== '') {
+      const [schoolUsers] = await db.query(
+        "SELECT id FROM users WHERE id = ? AND role = 'school' LIMIT 1",
+        [user_id]
+      );
+      if (!schoolUsers.length) {
+        return res.status(400).json({ success: false, message: 'Tài khoản liên kết phải có vai trò trường học.' });
+      }
+      schoolUserId = schoolUsers[0].id;
     }
 
     // Kiểm tra trùng mã trường
@@ -118,15 +151,23 @@ exports.createSchool = async (req, res, next) => {
     }
 
     const [result] = await db.query(
-      `INSERT INTO schools (school_name, school_code, school_type, establishment_year, license_number, website, logo_url, description, wallet_address, is_verified)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)`,
+      `INSERT INTO schools (user_id, school_name, school_code, school_type, establishment_year, license_number, website, logo_url, description, wallet_address, is_verified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
+        schoolUserId,
         school_name, school_code, school_type || 'university', establishment_year || 2000,
-        license_number || null, website || null, logo_url || null, description || null, wallet_address || null
+        license_number || null, website || null, logo_url || null, description || null, wallet_address || null,
+        schoolIsVerified
       ]
     );
 
-    const [newSchool] = await db.query('SELECT * FROM schools WHERE id = ?', [result.insertId]);
+    const [newSchool] = await db.query(
+      `SELECT s.*,
+              (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id) AS certificate_count
+       FROM schools s
+       WHERE s.id = ?`,
+      [result.insertId]
+    );
 
     if (req.user) {
       await db.query(
@@ -143,6 +184,9 @@ exports.createSchool = async (req, res, next) => {
     });
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') {
+      if (error.sqlMessage && error.sqlMessage.includes('uq_school_user')) {
+        return res.status(400).json({ success: false, message: 'Tài khoản này đã được liên kết với một trường khác.' });
+      }
       return res.status(400).json({ success: false, message: 'Mã trường hoặc địa chỉ ví đã tồn tại.' });
     }
     next(error);
@@ -156,12 +200,40 @@ exports.updateSchool = async (req, res, next) => {
   try {
     const { id } = req.params;
     const {
-      school_name, school_code, school_type, establishment_year, license_number,
+      user_id, school_name, school_code, school_type, establishment_year, license_number,
       website, logo_url, description, wallet_address, is_verified
     } = req.body;
 
     if (!school_name || !school_code) {
       return res.status(400).json({ success: false, message: 'Vui lòng cung cấp Tên trường và Mã trường.' });
+    }
+    const [existingSchools] = await db.query('SELECT user_id, is_verified FROM schools WHERE id = ? LIMIT 1', [id]);
+    if (!existingSchools.length) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy cơ sở giáo dục.' });
+    }
+    const isSchoolUser = req.user?.role === 'school';
+    if (isSchoolUser) {
+      const [managedSchools] = await db.query('SELECT id FROM schools WHERE user_id = ? AND id = ? LIMIT 1', [req.user.id, id]);
+      if (!managedSchools.length) {
+        return res.status(403).json({ success: false, message: 'Bạn chỉ có thể cập nhật thông tin trường đang quản lý.' });
+      }
+    }
+    let schoolUserId = isSchoolUser || user_id === undefined ? existingSchools[0].user_id : null;
+    const schoolIsVerified = isSchoolUser || is_verified === undefined
+      ? parseBoolean(existingSchools[0].is_verified) === true
+      : parseBoolean(is_verified);
+    if (schoolIsVerified === null) {
+      return res.status(400).json({ success: false, message: 'Trạng thái xác minh không hợp lệ.' });
+    }
+    if (!isSchoolUser && user_id !== undefined && user_id !== null && user_id !== '') {
+      const [schoolUsers] = await db.query(
+        "SELECT id FROM users WHERE id = ? AND role = 'school' LIMIT 1",
+        [user_id]
+      );
+      if (!schoolUsers.length) {
+        return res.status(400).json({ success: false, message: 'Tài khoản liên kết phải có vai trò trường học.' });
+      }
+      schoolUserId = schoolUsers[0].id;
     }
 
     // Kiểm tra trùng mã trường (ngoại trừ bản ghi hiện tại)
@@ -184,9 +256,10 @@ exports.updateSchool = async (req, res, next) => {
       }
     }
 
-    const [updateResult] = await db.query(
+    await db.query(
       `UPDATE schools
-       SET school_name = ?,
+       SET user_id = ?,
+           school_name = ?,
            school_code = ?,
            school_type = ?,
            establishment_year = ?,
@@ -194,9 +267,11 @@ exports.updateSchool = async (req, res, next) => {
            website = ?,
            logo_url = ?,
            description = ?,
-           wallet_address = ?
+           wallet_address = ?,
+           is_verified = ?
        WHERE id = ?`,
       [
+        schoolUserId,
         school_name,
         school_code,
         school_type || 'university',
@@ -206,15 +281,18 @@ exports.updateSchool = async (req, res, next) => {
         logo_url || null,
         description || null,
         wallet_address || null,
+        schoolIsVerified,
         id
       ]
     );
 
-    if (updateResult.affectedRows === 0) {
-      return res.status(404).json({ success: false, message: 'Không tìm thấy cơ sở giáo dục.' });
-    }
-
-    const [updated] = await db.query('SELECT * FROM schools WHERE id = ?', [id]);
+    const [updated] = await db.query(
+      `SELECT s.*,
+              (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id) AS certificate_count
+       FROM schools s
+       WHERE s.id = ?`,
+      [id]
+    );
 
     if (req.user) {
       await db.query(
@@ -231,6 +309,9 @@ exports.updateSchool = async (req, res, next) => {
     });
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') {
+      if (error.sqlMessage && error.sqlMessage.includes('uq_school_user')) {
+        return res.status(400).json({ success: false, message: 'Tài khoản này đã được liên kết với một trường khác.' });
+      }
       return res.status(400).json({ success: false, message: 'Mã trường đã tồn tại.' });
     }
     next(error);
@@ -244,6 +325,26 @@ exports.deleteSchool = async (req, res, next) => {
   try {
     const { id } = req.params;
     const [schools] = await db.query('SELECT school_name, school_code FROM schools WHERE id = ?', [id]);
+    if (!schools.length) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy trường học.' });
+    }
+    const [dependencyRows] = await db.query(
+      `SELECT
+         EXISTS (SELECT 1 FROM programs WHERE school_id = ?) AS has_programs,
+         EXISTS (SELECT 1 FROM students WHERE school_id = ?) AS has_students,
+         EXISTS (SELECT 1 FROM certificates WHERE school_id = ?) AS has_certificates`,
+      [id, id, id]
+    );
+    if (
+      Number(dependencyRows[0].has_programs)
+      || Number(dependencyRows[0].has_students)
+      || Number(dependencyRows[0].has_certificates)
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: 'Không thể xóa trường vì đang có chương trình đào tạo, sinh viên hoặc văn bằng liên quan.'
+      });
+    }
     await db.query('DELETE FROM schools WHERE id = ?', [id]);
     if (req.user && schools.length > 0) {
       await db.query(

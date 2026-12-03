@@ -9,6 +9,12 @@ const CERTIFICATE_CLASSIFICATIONS = ['Xuất sắc', 'Giỏi', 'Khá', 'Trung b�
 
 const normalizeText = (value) => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
+const getUserSchoolId = async (user) => {
+  if (!user || user.role !== 'school') return null;
+  const [schools] = await db.query('SELECT id FROM schools WHERE user_id = ? LIMIT 1', [user.id]);
+  return schools[0] ? Number(schools[0].id) : null;
+};
+
 const getClassificationForGpa = (gpa) => {
   if (gpa >= 3.6) return 'Xuất sắc';
   if (gpa >= 3.2) return 'Giỏi';
@@ -110,6 +116,11 @@ exports.getCertificates = async (req, res, next) => {
   try {
     const { search, status, degree_type, school_id } = req.query;
     const { page, limit, offset } = getPagination(req.query);
+    const userSchoolId = await getUserSchoolId(req.user);
+    if (req.user && req.user.role === 'school' && !userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với trường học.' });
+    }
+    const effectiveSchoolId = userSchoolId || school_id;
 
     let query = `
       SELECT c.*, 
@@ -143,9 +154,9 @@ exports.getCertificates = async (req, res, next) => {
       params.push(degree_type);
     }
 
-    if (school_id) {
+    if (effectiveSchoolId) {
       query += ` AND c.school_id = ?`;
-      params.push(school_id);
+      params.push(effectiveSchoolId);
     }
 
     if (req.user && req.user.role === 'student') {
@@ -252,10 +263,10 @@ exports.createCertificate = async (req, res, next) => {
     const cleanGpa = gpa === undefined || gpa === null ? '' : String(gpa).trim();
     const finalClassification = classification || 'Giỏi';
 
-    if (!trimmedCertCode || !trimmedStudentCode || !trimmedStudentName || !cleanIssueDate || !trimmedDecision) {
+    if (!trimmedCertCode || !trimmedStudentCode || !trimmedStudentName || !trimmedMajor || !cleanIssueDate || !trimmedDecision) {
       return res.status(400).json({ 
         success: false, 
-        message: 'Vui lòng điền đầy đủ số hiệu văn bằng, MSSV, họ tên sinh viên, ngày cấp và số quyết định.' 
+        message: 'Vui lòng điền đầy đủ số hiệu văn bằng, MSSV, họ tên, ngành đào tạo, ngày cấp và số quyết định.'
       });
     }
 
@@ -308,11 +319,32 @@ exports.createCertificate = async (req, res, next) => {
       });
     }
 
-    if (school_id && Number(school_id) !== Number(validStudent.school_id)) {
+    const userSchoolId = await getUserSchoolId(req.user);
+    if (req.user.role === 'school' && !userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với trường học.' });
+    }
+    if (req.user.role === 'school' && Number(validStudent.school_id) !== userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Bạn chỉ có thể cấp văn bằng cho sinh viên thuộc trường đang quản lý.' });
+    }
+    const certificateSchoolId = Number(validStudent.school_id);
+    if (school_id && Number(school_id) !== certificateSchoolId) {
       return res.status(400).json({
         success: false,
         message: 'Trường cấp bằng phải khớp với trường trong hồ sơ sinh viên.'
       });
+    }
+    if (!program_id) {
+      return res.status(400).json({ success: false, message: 'Sinh viên phải được gán chương trình đào tạo trước khi cấp văn bằng.' });
+    }
+    const [programRows] = await db.query(
+      'SELECT id, school_id, program_name FROM programs WHERE id = ? LIMIT 1',
+      [program_id]
+    );
+    if (!programRows.length || Number(programRows[0].school_id) !== certificateSchoolId) {
+      return res.status(400).json({ success: false, message: 'Chương trình đào tạo không thuộc trường của sinh viên.' });
+    }
+    if (!validStudent.program_id || Number(validStudent.program_id) !== Number(program_id)) {
+      return res.status(400).json({ success: false, message: 'Chương trình cấp bằng không khớp với chương trình của sinh viên.' });
     }
 
     // 4. Ràng buộc: Đúng mã đúng tên mới cho tạo (so sánh họ tên nhập vào với họ tên gốc trong hồ sơ)
@@ -325,11 +357,17 @@ exports.createCertificate = async (req, res, next) => {
     }
 
     const registeredMajor = validStudent.department || '';
-    const certificateMajor = trimmedMajor || registeredMajor;
-    if (normalizeText(certificateMajor) !== normalizeText(registeredMajor)) {
+    const programMajor = programRows[0].program_name || '';
+    if (normalizeText(registeredMajor) !== normalizeText(programMajor)) {
       return res.status(400).json({
         success: false,
-        message: `Ngành đào tạo "${certificateMajor}" không khớp với hồ sơ sinh viên ${trimmedStudentCode} (Ngành đã đăng ký: "${registeredMajor}").`
+        message: `Ngành trong hồ sơ sinh viên "${registeredMajor}" không khớp với chương trình "${programMajor}".`
+      });
+    }
+    if (normalizeText(trimmedMajor) !== normalizeText(registeredMajor)) {
+      return res.status(400).json({
+        success: false,
+        message: `Ngành đào tạo "${trimmedMajor}" không khớp với hồ sơ sinh viên ${trimmedStudentCode} (Ngành đã đăng ký: "${registeredMajor}").`
       });
     }
 
@@ -353,11 +391,11 @@ exports.createCertificate = async (req, res, next) => {
       [
         trimmedCertCode,
         validStudent.id,
-        school_id || validStudent.school_id || 1,
-        program_id || null,
+        certificateSchoolId,
+        program_id,
         validStudent.student_code,
         validStudent.full_name,
-        certificateMajor,
+        trimmedMajor,
         degree_type || 'Đại học',
         education_mode || 'Chính quy',
         cleanGpa || null,
@@ -375,9 +413,7 @@ exports.createCertificate = async (req, res, next) => {
     );
 
     // Update school & program counts
-    if (school_id) {
-      await db.query('UPDATE schools SET certificate_count = certificate_count + 1 WHERE id = ?', [school_id]);
-    }
+    await db.query('UPDATE schools SET certificate_count = certificate_count + 1 WHERE id = ?', [certificateSchoolId]);
     if (program_id) {
       await db.query('UPDATE programs SET issued_count = issued_count + 1 WHERE id = ?', [program_id]);
     }
@@ -443,6 +479,13 @@ exports.updateCertificate = async (req, res, next) => {
     }
 
     const currentCert = existing[0];
+    const userSchoolId = await getUserSchoolId(req.user);
+    if (req.user.role === 'school' && !userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với trường học.' });
+    }
+    if (userSchoolId && Number(currentCert.school_id) !== userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Bạn chỉ có thể quản lý văn bằng của trường đang quản lý.' });
+    }
 
     // Ràng buộc: Nếu văn bằng đã được đẩy lên Blockchain (status = 'issued' hoặc có blockchain_tx_hash)
     // thì KHÔNG cho chỉnh sửa nữa!
@@ -501,9 +544,11 @@ exports.updateCertificate = async (req, res, next) => {
       }
 
       const [studentRows] = await db.query(
-        `SELECT student_code, full_name, email, department, school_id, graduation_status
-         FROM students
-         WHERE id = ?`,
+        `SELECT st.student_code, st.full_name, st.email, st.department, st.school_id,
+                st.program_id, st.graduation_status, p.program_name
+         FROM students st
+         LEFT JOIN programs p ON p.id = st.program_id
+         WHERE st.id = ?`,
         [currentCert.student_id]
       );
       if (studentRows.length === 0) {
@@ -530,8 +575,14 @@ exports.updateCertificate = async (req, res, next) => {
       if (normalizeText(currentCert.major) !== normalizeText(student.department)) {
         mismatchedFields.push('ngành đào tạo');
       }
+      if (!student.program_name || normalizeText(student.department) !== normalizeText(student.program_name)) {
+        mismatchedFields.push('ngành của chương trình');
+      }
       if (Number(currentCert.school_id) !== Number(student.school_id)) {
         mismatchedFields.push('trường đào tạo');
+      }
+      if (!student.program_id || Number(currentCert.program_id) !== Number(student.program_id)) {
+        mismatchedFields.push('chương trình đào tạo');
       }
       if (mismatchedFields.length > 0) {
         return res.status(400).json({
@@ -686,6 +737,9 @@ exports.updateCertificate = async (req, res, next) => {
     }
 
     const validStudent = studentRows[0];
+    if (userSchoolId && Number(validStudent.school_id) !== userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Bạn chỉ có thể liên kết văn bằng với sinh viên thuộc trường đang quản lý.' });
+    }
     if (validStudent.graduation_status === 'suspended') {
       return res.status(400).json({
         success: false,
@@ -705,6 +759,7 @@ exports.updateCertificate = async (req, res, next) => {
     finalStudentName = validStudent.full_name;
 
     const finalMajor = major !== undefined ? String(major).trim() : currentCert.major;
+    const finalProgramId = validStudent.program_id;
     const finalDegreeType = degree_type !== undefined ? degree_type : currentCert.degree_type;
     const finalEducationMode = education_mode !== undefined ? education_mode : currentCert.education_mode;
     const finalGpaValue = gpa !== undefined
@@ -714,6 +769,22 @@ exports.updateCertificate = async (req, res, next) => {
     const finalIssueDate = issue_date !== undefined ? (typeof issue_date === 'string' && issue_date.includes('T') ? issue_date.split('T')[0] : String(issue_date).trim()) : currentCert.issue_date;
     const finalDecisionNumber = decision_number !== undefined ? String(decision_number).trim() : currentCert.decision_number;
 
+    if (!finalProgramId) {
+      return res.status(400).json({ success: false, message: 'Sinh viên phải được gán chương trình đào tạo trước khi cập nhật văn bằng.' });
+    }
+    const [programRows] = await db.query(
+      'SELECT id, school_id, program_name FROM programs WHERE id = ? LIMIT 1',
+      [finalProgramId]
+    );
+    if (!programRows.length || Number(programRows[0].school_id) !== Number(validStudent.school_id)) {
+      return res.status(400).json({ success: false, message: 'Chương trình đào tạo không thuộc trường của sinh viên.' });
+    }
+    if (normalizeText(validStudent.department) !== normalizeText(programRows[0].program_name)) {
+      return res.status(400).json({
+        success: false,
+        message: `Ngành trong hồ sơ sinh viên "${validStudent.department || ''}" không khớp với chương trình "${programRows[0].program_name}".`
+      });
+    }
     if (normalizeText(finalMajor) !== normalizeText(validStudent.department)) {
       return res.status(400).json({
         success: false,
@@ -742,6 +813,7 @@ exports.updateCertificate = async (req, res, next) => {
        SET certificate_code = ?,
            student_id = ?,
            school_id = COALESCE(?, school_id),
+           program_id = ?,
            student_code = ?,
            student_name = ?,
            major = ?,
@@ -760,6 +832,7 @@ exports.updateCertificate = async (req, res, next) => {
         finalCertCode,
         finalStudentId,
         validStudent.school_id || null,
+        finalProgramId,
         finalStudentCode,
         finalStudentName,
         finalMajor,
@@ -890,6 +963,10 @@ exports.deleteCertificate = async (req, res, next) => {
 // @access  Public / Private
 exports.getStatsSummary = async (req, res, next) => {
   try {
+    const userSchoolId = await getUserSchoolId(req.user);
+    if (req.user?.role === 'school' && !userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với trường học.' });
+    }
     const [certStats] = await db.query(`
       SELECT 
         COUNT(*) as total_certificates,
@@ -901,16 +978,25 @@ exports.getStatsSummary = async (req, res, next) => {
           THEN blockchain_tx_hash
         END) as total_blockchain_transactions
       FROM certificates
-    `);
+      ${userSchoolId ? 'WHERE school_id = ?' : ''}
+    `, userSchoolId ? [userSchoolId] : []);
 
-    const [schoolStats] = await db.query('SELECT COUNT(*) as total_schools FROM schools');
-    const [studentStats] = await db.query('SELECT COUNT(*) as total_students FROM students');
+    const [schoolStats] = await db.query(
+      `SELECT COUNT(*) as total_schools FROM schools ${userSchoolId ? 'WHERE id = ?' : ''}`,
+      userSchoolId ? [userSchoolId] : []
+    );
+    const [studentStats] = await db.query(
+      `SELECT COUNT(*) as total_students FROM students ${userSchoolId ? 'WHERE school_id = ?' : ''}`,
+      userSchoolId ? [userSchoolId] : []
+    );
     const [verifyStats] = await db.query(`
       SELECT
         COUNT(*) as total_verifications,
         COALESCE(SUM(CASE WHEN verification_result = TRUE THEN 1 ELSE 0 END), 0) as successful_verifications
-      FROM verification_logs
-    `);
+      FROM verification_logs vl
+      INNER JOIN certificates c ON c.id = vl.certificate_id
+      ${userSchoolId ? 'WHERE c.school_id = ?' : ''}
+    `, userSchoolId ? [userSchoolId] : []);
     const totalVerifications = Number(verifyStats[0].total_verifications) || 0;
     const successfulVerifications = Number(verifyStats[0].successful_verifications) || 0;
 

@@ -22,6 +22,14 @@ const getClassificationForGpa = (gpa) => {
 
 const normalizeText = (value) => (value || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
+const getStoredUser = () => {
+  try {
+    return JSON.parse(localStorage.getItem('user') || 'null');
+  } catch (error) {
+    return null;
+  }
+};
+
 const getGpaValidationMessage = (gpaValue, classification) => {
   if (!gpaValue) return null;
 
@@ -39,11 +47,17 @@ const getGpaValidationMessage = (gpaValue, classification) => {
 };
 
 const SchoolCertificates = () => {
+  const currentUser = getStoredUser();
+  const isSchoolUser = currentUser?.role === 'school';
   const [certificates, setCertificates] = useState([]);
+  const [schools, setSchools] = useState([]);
+  const [schoolsLoading, setSchoolsLoading] = useState(false);
+  const [schoolsError, setSchoolsError] = useState('');
   const [totalCertificates, setTotalCertificates] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [schoolFilter, setSchoolFilter] = useState('');
   const [degreeFilter, setDegreeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
@@ -79,6 +93,10 @@ const SchoolCertificates = () => {
   };
 
   const [formData, setFormData] = useState(initialFormData);
+  const formStudent = studentList.find(
+    (student) => String(student.student_code || student.studentCode || '').trim().toLowerCase()
+      === String(formData.studentCode || '').trim().toLowerCase()
+  );
   const [revokeReason, setRevokeReason] = useState('');
 
   // Kiểm tra văn bằng đã được đẩy lên / xác thực trên Blockchain hay chưa
@@ -99,12 +117,44 @@ const SchoolCertificates = () => {
     }
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    const fetchSchools = async () => {
+      setSchoolsLoading(true);
+      setSchoolsError('');
+      try {
+        const response = await api.getSchools();
+        if (!response?.success || !Array.isArray(response.schools)) {
+          throw new Error(response?.message || 'Không thể tải danh sách trường học.');
+        }
+        const availableSchools = isSchoolUser
+          ? response.schools.filter((school) => Number(school.user_id) === Number(currentUser.id))
+          : response.schools;
+        if (active) {
+          setSchools(availableSchools);
+          if (isSchoolUser && availableSchools[0]) {
+            setSchoolFilter(String(availableSchools[0].id));
+          } else if (isSchoolUser) {
+            setSchoolsError('Tài khoản chưa được liên kết với trường học.');
+          }
+        }
+      } catch (error) {
+        if (active) setSchoolsError(error.message || 'Không thể tải danh sách trường học.');
+      } finally {
+        if (active) setSchoolsLoading(false);
+      }
+    };
+    fetchSchools();
+    return () => { active = false; };
+  }, [currentUser?.id, isSchoolUser]);
+
   // Fetch certificates from Backend Database
   const fetchCertificates = useCallback(async () => {
     setLoading(true);
     try {
       const res = await api.getCertificates({
         search: searchQuery,
+        school_id: schoolFilter,
         degree_type: degreeFilter,
         status: statusFilter,
         page,
@@ -119,7 +169,7 @@ const SchoolCertificates = () => {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, degreeFilter, statusFilter, page]);
+  }, [searchQuery, schoolFilter, degreeFilter, statusFilter, page]);
 
   useEffect(() => {
     fetchCertificates();
@@ -256,6 +306,15 @@ const SchoolCertificates = () => {
       });
       return;
     }
+    if (!matchedStudent.program_id) {
+      setAlertModal({
+        open: true,
+        title: 'Sinh viên chưa có chương trình đào tạo',
+        message: 'Hãy cập nhật trường và chương trình đào tạo cho sinh viên trước khi tạo văn bằng.',
+        type: 'warning'
+      });
+      return;
+    }
 
     if (matchedStudent.graduation_status === 'suspended') {
       setAlertModal({
@@ -295,6 +354,8 @@ const SchoolCertificates = () => {
       const res = await api.createCertificate({
         certificate_code: certCode,
         student_id: matchedStudent.id,
+        school_id: matchedStudent.school_id,
+        program_id: matchedStudent.program_id,
         student_code: stCode,
         student_name: registeredName,
         major: major,
@@ -451,6 +512,15 @@ const SchoolCertificates = () => {
         open: true,
         title: 'Mã sinh viên không hợp lệ',
         message: `Không tìm thấy sinh viên có mã "${stCode}" trên hệ thống, vui lòng kiểm tra lại!`,
+        type: 'warning'
+      });
+      return;
+    }
+    if (!validStudent.program_id) {
+      setAlertModal({
+        open: true,
+        title: 'Sinh viên chưa có chương trình đào tạo',
+        message: 'Hãy cập nhật trường và chương trình đào tạo cho sinh viên trước khi cập nhật văn bằng.',
         type: 'warning'
       });
       return;
@@ -636,6 +706,24 @@ const SchoolCertificates = () => {
                 }}
               />
             </div>
+            <select
+                className="sd-select"
+                value={schoolFilter}
+                onChange={(e) => {
+                  setSchoolFilter(e.target.value);
+                  setPage(1);
+                }}
+                disabled={schoolsLoading || isSchoolUser}
+                aria-label="Lọc văn bằng theo trường"
+            >
+                {!isSchoolUser && <option value="">Tất cả trường</option>}
+                {isSchoolUser && !schools.length && (
+                  <option value="">{schoolsLoading ? 'Đang tải trường...' : 'Chưa liên kết trường'}</option>
+                )}
+                {schools.map((school) => (
+                  <option key={school.id} value={school.id}>{school.school_name}</option>
+                ))}
+            </select>
             <select className="sd-select" value={degreeFilter} onChange={(e) => {
               setDegreeFilter(e.target.value);
               setPage(1);
@@ -658,6 +746,11 @@ const SchoolCertificates = () => {
             </select>
           </div>
         </div>
+        {schoolsError && (
+          <div role="alert" style={{ padding: '0 16px 12px', color: '#b91c1c', fontSize: '13px' }}>
+            {schoolsError}
+          </div>
+        )}
 
         <div className="sd-table-container">
           <table className="sd-table">
@@ -788,7 +881,18 @@ const SchoolCertificates = () => {
                       placeholder="Ví dụ: 20201123"
                       list="studentCodeSuggestions"
                       value={formData.studentCode} 
-                      onChange={(e) => setFormData({...formData, studentCode: e.target.value})} 
+                      onChange={(e) => {
+                        const studentCode = e.target.value;
+                        const matched = studentList.find((student) =>
+                          String(student.student_code || student.studentCode || '').toLowerCase() === studentCode.trim().toLowerCase()
+                        );
+                        setFormData((current) => ({
+                          ...current,
+                          studentCode,
+                          studentName: matched ? (matched.full_name || matched.fullName) : current.studentName,
+                          major: matched ? matched.department : current.major
+                        }));
+                      }}
                     />
                     <datalist id="studentCodeSuggestions">
                       {studentList.map(st => (
@@ -798,6 +902,16 @@ const SchoolCertificates = () => {
                       ))}
                     </datalist>
                   </div>
+                  {formStudent && (
+                    <div className="sd-form-group full-width">
+                      <label>Trường và chương trình của sinh viên</label>
+                      <input
+                        className="sd-input"
+                        readOnly
+                        value={`${formStudent.school_name || 'Chưa có trường'} — ${formStudent.program_name || 'Chưa gán chương trình'}`}
+                      />
+                    </div>
+                  )}
                   <div className="sd-form-group">
                     <label>Họ và tên sinh viên *</label>
                     <input 
@@ -810,7 +924,7 @@ const SchoolCertificates = () => {
                     />
                   </div>
                   <div className="sd-form-group">
-                    <label>Ngành đào tạo *</label>
+                    <label>Chương trình đào tạo *</label>
                     <input 
                       type="text" 
                       className="sd-input" 
@@ -968,11 +1082,21 @@ const SchoolCertificates = () => {
                           ...prev,
                           studentCode: code,
                           studentName: matched ? (matched.full_name || matched.fullName) : prev.studentName,
-                          major: matched && !prev.major ? matched.department : prev.major
+                          major: matched ? matched.department : prev.major
                         }));
                       }} 
                     />
                   </div>
+                  {formStudent && (
+                    <div className="sd-form-group full-width">
+                      <label>Trường và chương trình của sinh viên</label>
+                      <input
+                        className="sd-input"
+                        readOnly
+                        value={`${formStudent.school_name || 'Chưa có trường'} — ${formStudent.program_name || 'Chưa gán chương trình'}`}
+                      />
+                    </div>
+                  )}
                   <div className="sd-form-group">
                     <label>Họ và tên sinh viên *</label>
                     <input 

@@ -3,6 +3,7 @@ import {
   FaPlus, FaSearch, FaEye, FaEdit, FaTrash, FaUserGraduate, 
   FaTimes, FaCheck, FaFileUpload, FaSpinner 
 } from 'react-icons/fa';
+import * as XLSX from 'xlsx';
 import { api } from '../../services/api';
 import { formatDateForInput, formatDateDisplay } from '../../utils/dateUtils';
 import Pagination from '../../components/Pagination/Pagination';
@@ -28,16 +29,58 @@ const isAtLeastEighteen = (dateOfBirth) => {
   return age >= 18;
 };
 
-const normalizeSchoolName = (value = '') =>
-  value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
+const normalizeHeader = (value) => String(value || '')
+  .trim()
+  .toLocaleLowerCase('vi')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/đ/g, 'd')
+  .replace(/[^a-z0-9]/g, '');
+
+const normalizeImportDate = (value) => {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+  }
+  if (typeof value === 'number') {
+    const parsed = XLSX.SSF.parse_date_code(value);
+    if (parsed) {
+      return `${parsed.y}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
+    }
+  }
+  const text = String(value || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const dayFirst = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dayFirst) {
+    return `${dayFirst[3]}-${dayFirst[2].padStart(2, '0')}-${dayFirst[1].padStart(2, '0')}`;
+  }
+  return '';
+};
+
+const readImportField = (row, aliases) => {
+  const normalized = new Map(Object.entries(row).map(([key, value]) => [normalizeHeader(key), value]));
+  for (const alias of aliases) {
+    const value = normalized.get(normalizeHeader(alias));
+    if (value !== undefined && value !== null && String(value).trim() !== '') return value;
+  }
+  return '';
+};
 
 const SchoolStudents = ({ onNavigate }) => {
+  const currentUser = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || 'null');
+    } catch (error) {
+      return null;
+    }
+  })();
+  const isSchoolUser = currentUser?.role === 'school';
   const todayDate = getTodayDate();
   const [students, setStudents] = useState([]);
   const [totalStudents, setTotalStudents] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [schoolFilter, setSchoolFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
@@ -55,6 +98,15 @@ const SchoolStudents = ({ onNavigate }) => {
   const [schools, setSchools] = useState([]);
   const [schoolsLoading, setSchoolsLoading] = useState(false);
   const [schoolsError, setSchoolsError] = useState('');
+  const [programs, setPrograms] = useState([]);
+  const [programsLoading, setProgramsLoading] = useState(false);
+  const [programsError, setProgramsError] = useState('');
+  const [importSchoolId, setImportSchoolId] = useState('');
+  const [importProgramId, setImportProgramId] = useState('');
+  const [importRows, setImportRows] = useState([]);
+  const [importFileName, setImportFileName] = useState('');
+  const [importProcessing, setImportProcessing] = useState(false);
+  const [importResult, setImportResult] = useState('');
   const [schoolSyncModalOpen, setSchoolSyncModalOpen] = useState(false);
   const [schoolSyncMessage, setSchoolSyncMessage] = useState('');
 
@@ -65,13 +117,15 @@ const SchoolStudents = ({ onNavigate }) => {
   const [formData, setFormData] = useState({
     studentCode: '',
     fullName: '',
+    schoolId: '',
+    programId: '',
     schoolName: '',
     email: '',
     dob: '',
     gender: 'Nam',
     idNumber: '',
     placeOfBirth: '',
-    department: 'Công nghệ thông tin',
+    department: '',
     className: '',
     graduationStatus: 'eligible'
   });
@@ -89,6 +143,7 @@ const SchoolStudents = ({ onNavigate }) => {
     try {
       const res = await api.getStudents({
         search: searchQuery,
+        school_id: schoolFilter,
         status: statusFilter,
         department: deptFilter,
         page,
@@ -103,7 +158,7 @@ const SchoolStudents = ({ onNavigate }) => {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, statusFilter, deptFilter, page]);
+  }, [searchQuery, schoolFilter, statusFilter, deptFilter, page]);
 
   const fetchSchools = useCallback(async () => {
     setSchoolsLoading(true);
@@ -113,8 +168,14 @@ const SchoolStudents = ({ onNavigate }) => {
       if (!response?.success || !Array.isArray(response.schools)) {
         throw new Error(response?.message || 'Không thể tải danh sách trường học.');
       }
-      setSchools(response.schools);
-      return response.schools;
+      const availableSchools = isSchoolUser
+        ? response.schools.filter((school) => Number(school.user_id) === Number(currentUser.id))
+        : response.schools;
+      setSchools(availableSchools);
+      if (isSchoolUser && !availableSchools.length) {
+        setSchoolsError('Tài khoản chưa được liên kết với trường học.');
+      }
+      return availableSchools;
     } catch (error) {
       console.error('Lỗi khi tải danh sách trường học:', error);
       setSchoolsError(error.message || 'Không thể kết nối máy chủ để tải danh sách trường học.');
@@ -122,35 +183,105 @@ const SchoolStudents = ({ onNavigate }) => {
     } finally {
       setSchoolsLoading(false);
     }
+  }, [currentUser?.id, isSchoolUser]);
+
+  const fetchProgramsForSchool = useCallback(async (schoolId) => {
+    setPrograms([]);
+    setProgramsError('');
+    if (!schoolId) return [];
+    setProgramsLoading(true);
+    try {
+      const response = await api.getPrograms({ school_id: schoolId });
+      if (!response?.success || !Array.isArray(response.programs)) {
+        throw new Error(response?.message || 'Không thể tải chương trình đào tạo.');
+      }
+      const schoolPrograms = response.programs.filter((program) => Number(program.school_id) === Number(schoolId));
+      setPrograms(schoolPrograms);
+      return schoolPrograms;
+    } catch (error) {
+      setProgramsError(error.message || 'Không thể tải chương trình đào tạo.');
+      return null;
+    } finally {
+      setProgramsLoading(false);
+    }
   }, []);
+
+  const handleSchoolChange = (schoolId) => {
+    const selectedSchool = schools.find((school) => String(school.id) === String(schoolId));
+    setFormData((current) => ({
+      ...current,
+      schoolId,
+      schoolName: selectedSchool?.school_name || '',
+      programId: '',
+      department: ''
+    }));
+    fetchProgramsForSchool(schoolId);
+  };
+
+  const handleProgramChange = (programId) => {
+    const selectedProgram = programs.find((program) => String(program.id) === String(programId));
+    setFormData((current) => ({
+      ...current,
+      programId,
+      department: selectedProgram?.program_name || ''
+    }));
+  };
 
   useEffect(() => {
     fetchStudents();
   }, [fetchStudents]);
+
+  useEffect(() => {
+    let active = true;
+    const loadSchoolFilter = async () => {
+      const availableSchools = await fetchSchools();
+      if (active && isSchoolUser && availableSchools?.[0]) {
+        setSchoolFilter(String(availableSchools[0].id));
+      }
+    };
+    loadSchoolFilter();
+    return () => { active = false; };
+  }, [fetchSchools, isSchoolUser]);
 
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(''), 3000);
   };
 
-  const handleOpenAdd = () => {
+  const handleOpenAdd = async () => {
     setFormError('');
     setSchoolSyncMessage('');
+    const availableSchools = await fetchSchools();
+    const defaultSchool = isSchoolUser ? availableSchools?.[0] : null;
     setFormData({
       studentCode: '',
       fullName: '',
-      schoolName: '',
+      schoolId: defaultSchool ? String(defaultSchool.id) : '',
+      programId: '',
+      schoolName: defaultSchool?.school_name || '',
       email: '',
       dob: '',
       gender: 'Nam',
       idNumber: '',
       placeOfBirth: '',
-      department: 'Công nghệ thông tin',
+      department: '',
       className: '',
       graduationStatus: 'eligible'
     });
     setIsAddOpen(true);
-    fetchSchools();
+    if (defaultSchool) fetchProgramsForSchool(defaultSchool.id);
+  };
+
+  const handleOpenImport = async () => {
+    setImportRows([]);
+    setImportFileName('');
+    setImportResult('');
+    setImportProgramId('');
+    const availableSchools = await fetchSchools();
+    const defaultSchool = isSchoolUser ? availableSchools?.[0] : null;
+    setImportSchoolId(defaultSchool ? String(defaultSchool.id) : '');
+    if (defaultSchool) fetchProgramsForSchool(defaultSchool.id);
+    setIsImportOpen(true);
   };
 
   const handleAddSubmit = async (e) => {
@@ -162,15 +293,24 @@ const SchoolStudents = ({ onNavigate }) => {
     const emailStr = (formData.email || '').trim();
     const idNum = (formData.idNumber || '').trim();
     const dobStr = (formData.dob || '').trim();
-    const schoolName = (formData.schoolName || '').trim();
+    const schoolId = formData.schoolId;
+    const programId = formData.programId;
 
     if (!code || !name || !emailStr || !idNum || !dobStr) {
       setFormError('Vui lòng nhập đầy đủ thông tin bắt buộc (MSSV, Họ tên, Email, Ngày sinh, Số CCCD)!');
       return;
     }
 
-    if (!schoolName) {
-      setFormError('Vui lòng nhập tên hoặc mã trường có trong danh sách Quản lý trường học.');
+    if (!schoolId) {
+      setFormError('Vui lòng chọn trường học.');
+      return;
+    }
+    if (!programId) {
+      setFormError('Vui lòng chọn chương trình đào tạo thuộc trường đã chọn.');
+      return;
+    }
+    if (programsLoading) {
+      setFormError('Đang tải chương trình đào tạo. Vui lòng đợi rồi thử lại.');
       return;
     }
 
@@ -185,15 +325,19 @@ const SchoolStudents = ({ onNavigate }) => {
       return;
     }
 
-    const normalizedSchoolName = normalizeSchoolName(schoolName);
-    const matchingSchool = schools.find((school) =>
-      normalizeSchoolName(school.school_name || '') === normalizedSchoolName
-      || normalizeSchoolName(school.school_code || '') === normalizedSchoolName
-    );
+    const matchingSchool = schools.find((school) => String(school.id) === String(schoolId));
 
     if (!matchingSchool) {
-      setSchoolSyncMessage(`"${schoolName}" chưa có trong danh sách Quản lý trường học. Hãy thêm trường tại mục Quản lý trường học trước khi tạo sinh viên.`);
+      setSchoolSyncMessage('Trường đã chọn không còn trong danh sách Quản lý trường học. Hãy tải lại danh sách trường.');
       setSchoolSyncModalOpen(true);
+      return;
+    }
+    const matchingProgram = programs.find(
+      (program) => String(program.id) === String(programId)
+        && Number(program.school_id) === Number(matchingSchool.id)
+    );
+    if (!matchingProgram) {
+      setFormError('Chương trình đào tạo không thuộc trường đã chọn. Vui lòng tải lại danh sách chương trình.');
       return;
     }
 
@@ -233,13 +377,14 @@ const SchoolStudents = ({ onNavigate }) => {
         student_code: code,
         full_name: name,
         school_id: matchingSchool.id,
+        program_id: Number(programId),
         school_name: matchingSchool.school_name,
         email: emailStr,
         date_of_birth: dobStr,
         gender: formData.gender,
         id_number: idNum,
         place_of_birth: formData.placeOfBirth,
-        department: formData.department,
+        department: matchingProgram.program_name,
         class_name: formData.className,
         graduation_status: formData.graduationStatus
       });
@@ -269,22 +414,33 @@ const SchoolStudents = ({ onNavigate }) => {
     }
   };
 
-  const handleOpenEdit = (student) => {
+  const handleOpenEdit = async (student) => {
     setFormError('');
     setSelectedStudent(student);
+    const availableSchools = await fetchSchools();
+    const schoolPrograms = await fetchProgramsForSchool(student.school_id);
+    const selectedProgram = schoolPrograms?.find((program) => Number(program.id) === Number(student.program_id));
     setFormData({
       studentCode: student.student_code || student.studentCode,
       fullName: student.full_name || student.fullName,
+      schoolId: String(student.school_id || ''),
+      programId: student.program_id ? String(student.program_id) : '',
       schoolName: student.school_name || student.schoolName || '',
       email: student.email,
       dob: formatDateForInput(student.date_of_birth || student.dob),
       gender: student.gender || 'Nam',
       idNumber: student.id_number || student.idNumber || '',
       placeOfBirth: student.place_of_birth || student.placeOfBirth || '',
-      department: student.department || 'Công nghệ thông tin',
+      department: selectedProgram?.program_name || student.department || '',
       className: student.class_name || student.className || '',
       graduationStatus: student.graduation_status || student.graduationStatus || 'eligible'
     });
+    if (!availableSchools?.some((school) => Number(school.id) === Number(student.school_id))) {
+      setSchoolsError('Trường của sinh viên không còn trong danh sách trường đang quản lý.');
+    }
+    if (schoolPrograms && student.program_id && !schoolPrograms.some((program) => Number(program.id) === Number(student.program_id))) {
+      setProgramsError('Chương trình của sinh viên không thuộc trường đã chọn.');
+    }
     setIsEditOpen(true);
   };
 
@@ -305,6 +461,18 @@ const SchoolStudents = ({ onNavigate }) => {
     const dobStr = (formData.dob || '').trim();
     if (!isCertificateIssued && (!code || !formData.fullName.trim() || !dobStr)) {
       setFormError('Vui lòng nhập đầy đủ MSSV, Họ tên, Email, Ngày sinh và Số CCCD!');
+      return;
+    }
+    if (!isCertificateIssued && (!formData.schoolId || !formData.programId)) {
+      setFormError('Vui lòng chọn trường và chương trình đào tạo tương ứng.');
+      return;
+    }
+    const selectedProgram = !isCertificateIssued
+      ? programs.find((program) => String(program.id) === String(formData.programId)
+        && Number(program.school_id) === Number(formData.schoolId))
+      : null;
+    if (!isCertificateIssued && !selectedProgram) {
+      setFormError('Chương trình đào tạo không thuộc trường đã chọn. Vui lòng tải lại danh sách chương trình.');
       return;
     }
 
@@ -345,13 +513,15 @@ const SchoolStudents = ({ onNavigate }) => {
         : {
           student_code: code,
           full_name: formData.fullName.trim(),
+          school_id: Number(formData.schoolId),
+          program_id: Number(formData.programId),
           school_name: (formData.schoolName || '').trim(),
           email: emailStr,
           date_of_birth: dobStr,
           gender: formData.gender,
           id_number: idNum,
           place_of_birth: formData.placeOfBirth,
-          department: formData.department,
+          department: selectedProgram.program_name,
           class_name: formData.className,
           graduation_status: formData.graduationStatus
         };
@@ -374,6 +544,108 @@ const SchoolStudents = ({ onNavigate }) => {
     } catch (err) {
       setFormError('Không thể kết nối đến máy chủ Backend.');
     }
+  };
+
+  const handleImportSchoolChange = (schoolId) => {
+    setImportSchoolId(schoolId);
+    setImportProgramId('');
+    fetchProgramsForSchool(schoolId);
+  };
+
+  const handleImportFileChange = async (event) => {
+    const file = event.target.files?.[0];
+    setImportRows([]);
+    setImportFileName('');
+    setImportResult('');
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setImportResult('Tệp vượt quá dung lượng tối đa 10MB.');
+      event.target.value = '';
+      return;
+    }
+
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      if (!firstSheet) throw new Error('Tệp không có trang tính để nhập.');
+      const sourceRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '', raw: true });
+      if (!sourceRows.length) throw new Error('Tệp không có dữ liệu sinh viên.');
+
+      const rows = sourceRows.map((row, index) => {
+        const statusText = normalizeHeader(readImportField(row, ['graduation_status', 'trạng thái tốt nghiệp', 'trạng thái']));
+        const graduationStatus = ['issued', 'eligible', 'studying', 'suspended'].includes(statusText)
+          ? statusText
+          : statusText.includes('tam dung') ? 'suspended'
+            : statusText.includes('dang theo hoc') ? 'studying'
+              : statusText.includes('da cap bang') ? 'issued' : 'eligible';
+        const idNumber = String(readImportField(row, ['id_number', 'cccd', 'số cccd', 'số căn cước']) || '').trim();
+        return {
+          rowNumber: index + 2,
+          student_code: String(readImportField(row, ['student_code', 'mssv', 'mã sinh viên', 'mã số sinh viên']) || '').trim(),
+          full_name: String(readImportField(row, ['full_name', 'họ và tên', 'họ tên', 'tên sinh viên']) || '').trim(),
+          email: String(readImportField(row, ['email', 'email sinh viên']) || '').trim(),
+          date_of_birth: normalizeImportDate(readImportField(row, ['date_of_birth', 'ngày sinh'])),
+          gender: String(readImportField(row, ['gender', 'giới tính']) || 'Nam').trim(),
+          id_number: /^\d+$/.test(idNumber) ? idNumber.padStart(12, '0') : idNumber,
+          place_of_birth: String(readImportField(row, ['place_of_birth', 'nơi sinh']) || '').trim(),
+          department: String(readImportField(row, ['department', 'khoa', 'ngành', 'khoa ngành']) || '').trim(),
+          class_name: String(readImportField(row, ['class_name', 'lớp', 'lớp học']) || '').trim(),
+          graduation_status: graduationStatus
+        };
+      });
+      setImportRows(rows);
+      setImportFileName(file.name);
+      setImportResult(`Đã đọc ${rows.length} dòng. Chọn trường và chương trình trước khi xử lý.`);
+    } catch (error) {
+      setImportResult(error.message || 'Không thể đọc nội dung tệp.');
+    } finally {
+      event.target.value = '';
+    }
+  };
+
+  const handleProcessImport = async () => {
+    const selectedSchool = schools.find((school) => String(school.id) === String(importSchoolId));
+    const selectedProgram = programs.find((program) => String(program.id) === String(importProgramId));
+    if (!selectedSchool || !selectedProgram) {
+      setImportResult('Vui lòng chọn trường và chương trình đào tạo thuộc trường đó.');
+      return;
+    }
+    if (!importRows.length) {
+      setImportResult('Vui lòng chọn tệp Excel hoặc CSV có dữ liệu.');
+      return;
+    }
+
+    setImportProcessing(true);
+    setImportResult('Đang kiểm tra và nhập từng hồ sơ...');
+    let importedCount = 0;
+    const failedRows = [];
+    for (const row of importRows) {
+      try {
+        const response = await api.createStudent({
+          student_code: row.student_code,
+          full_name: row.full_name,
+          school_id: selectedSchool.id,
+          program_id: Number(selectedProgram.id),
+          school_name: selectedSchool.school_name,
+          email: row.email,
+          date_of_birth: row.date_of_birth,
+          gender: row.gender,
+          id_number: row.id_number,
+          place_of_birth: row.place_of_birth,
+          department: row.department || selectedProgram.program_name,
+          class_name: row.class_name,
+          graduation_status: row.graduation_status
+        });
+        if (response?.success) importedCount += 1;
+        else failedRows.push({ ...row, error: response?.message || 'Không thể tạo hồ sơ.' });
+      } catch (error) {
+        failedRows.push({ ...row, error: error.message || 'Không thể kết nối máy chủ.' });
+      }
+    }
+    setImportRows(failedRows);
+    setImportResult(`Đã nhập ${importedCount} hồ sơ; ${failedRows.length} dòng không thành công.`);
+    if (importedCount) fetchStudents();
+    setImportProcessing(false);
   };
 
   const handleOpenView = (student) => {
@@ -425,7 +697,7 @@ const SchoolStudents = ({ onNavigate }) => {
           <p>Danh sách sinh viên và trạng thái xét duyệt cấp văn bằng </p>
         </div>
         <div style={{ display: 'flex', gap: '10px' }}>
-          <button className="sd-btn-secondary" onClick={() => setIsImportOpen(true)}>
+          <button className="sd-btn-secondary" onClick={handleOpenImport}>
             <FaFileUpload /> Import Excel
           </button>
           <button className="sd-btn-primary" onClick={handleOpenAdd}>
@@ -450,6 +722,24 @@ const SchoolStudents = ({ onNavigate }) => {
                 }}
               />
             </div>
+            <select
+              className="sd-select"
+              value={schoolFilter}
+              onChange={(e) => {
+                setSchoolFilter(e.target.value);
+                setPage(1);
+              }}
+              disabled={schoolsLoading || isSchoolUser}
+              aria-label="Lọc sinh viên theo trường"
+            >
+              {!isSchoolUser && <option value="">Tất cả trường</option>}
+              {isSchoolUser && !schools.length && (
+                <option value="">{schoolsLoading ? 'Đang tải trường...' : 'Chưa liên kết trường'}</option>
+              )}
+              {schools.map((school) => (
+                <option key={school.id} value={school.id}>{school.school_name}</option>
+              ))}
+            </select>
             <select className="sd-select" value={deptFilter} onChange={(e) => {
               setDeptFilter(e.target.value);
               setPage(1);
@@ -470,6 +760,11 @@ const SchoolStudents = ({ onNavigate }) => {
             </select>
           </div>
         </div>
+        {schoolsError && (
+          <div role="alert" style={{ padding: '0 16px 12px', color: '#b91c1c', fontSize: '13px' }}>
+            {schoolsError}
+          </div>
+        )}
 
         <div className="sd-table-container">
           <table className="sd-table">
@@ -580,27 +875,39 @@ const SchoolStudents = ({ onNavigate }) => {
                   </div>
                   <div className="sd-form-group">
                     <label>Trường / Cơ sở đào tạo *</label>
-                    <input 
-                      type="text" 
-                      className="sd-input" 
-                      list="managed-schools"
+                    <select
+                      className="sd-input"
                       required
-                      placeholder={schoolsLoading ? 'Đang tải danh sách trường...' : 'Nhập tên hoặc mã trường trong danh sách'}
-                      value={formData.schoolName} 
-                      onChange={(e) => setFormData({...formData, schoolName: e.target.value})} 
-                    />
-                    <datalist id="managed-schools">
+                      value={formData.schoolId}
+                      disabled={schoolsLoading || isSchoolUser}
+                      onChange={(e) => handleSchoolChange(e.target.value)}
+                    >
+                      <option value="">{schoolsLoading ? 'Đang tải trường học...' : 'Chọn trường học'}</option>
                       {schools.map((school) => (
-                        <option key={school.id} value={school.school_name}>
-                          {school.school_code}
-                        </option>
+                        <option key={school.id} value={school.id}>{school.school_name}</option>
                       ))}
-                    </datalist>
+                    </select>
                     {schoolsError && (
                       <span style={{ color: '#b45309', fontSize: '12px', marginTop: '4px' }}>
-                        Không thể tải danh sách trường. Hãy đồng bộ trước khi thêm sinh viên.
+                        {schoolsError}
                       </span>
                     )}
+                  </div>
+                  <div className="sd-form-group">
+                    <label>Chương trình đào tạo *</label>
+                    <select
+                      className="sd-input"
+                      required
+                      value={formData.programId}
+                      disabled={!formData.schoolId || programsLoading}
+                      onChange={(e) => handleProgramChange(e.target.value)}
+                    >
+                      <option value="">{programsLoading ? 'Đang tải chương trình...' : 'Chọn chương trình đào tạo'}</option>
+                      {programs.map((program) => (
+                        <option key={program.id} value={program.id}>{program.program_name} ({program.program_code})</option>
+                      ))}
+                    </select>
+                    {programsError && <span role="alert" style={{ color: '#b91c1c', fontSize: '12px' }}>{programsError}</span>}
                   </div>
                   <div className="sd-form-group">
                     <label>Email sinh viên *</label>
@@ -670,13 +977,14 @@ const SchoolStudents = ({ onNavigate }) => {
                     )}
                   </div>
                   <div className="sd-form-group">
-                    <label>Khoa / Ngành *</label>
+                    <label>Ngành theo chương trình đào tạo *</label>
                     <input 
                       type="text" 
                       className="sd-input" 
-                      placeholder="Ví dụ: Công nghệ thông tin, An toàn thông tin,..."
+                      required
+                      readOnly
+                      placeholder="Tự động điền theo chương trình đào tạo"
                       value={formData.department} 
-                      onChange={(e) => setFormData({...formData, department: e.target.value})} 
                     />
                   </div>
                   <div className="sd-form-group">
@@ -723,13 +1031,62 @@ const SchoolStudents = ({ onNavigate }) => {
             <div className="sd-modal-body">
               <div className="sd-chart-placeholder" style={{ height: '180px', flexDirection: 'column', gap: '12px', cursor: 'pointer' }}>
                 <FaFileUpload style={{ fontSize: '36px', color: '#0f4cf5' }} />
-                <span>Kéo thả file .xlsx / .csv vào đây hoặc bấm để chọn file</span>
+                <label style={{ cursor: 'pointer' }}>
+                  Chọn tệp Excel / CSV
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    onChange={handleImportFileChange}
+                    style={{ display: 'block', marginTop: '8px' }}
+                  />
+                </label>
                 <span style={{ fontSize: '11px', color: '#94a3b8' }}>Dung lượng tối đa 10MB (Theo biểu mẫu chuẩn nhà trường)</span>
               </div>
+              <div className="sd-form-grid" style={{ marginTop: '16px' }}>
+                <div className="sd-form-group">
+                  <label>Trường học *</label>
+                  <select
+                    className="sd-input"
+                    value={importSchoolId}
+                    disabled={schoolsLoading || isSchoolUser}
+                    onChange={(e) => handleImportSchoolChange(e.target.value)}
+                  >
+                    <option value="">Chọn trường học</option>
+                    {schools.map((school) => (
+                      <option key={school.id} value={school.id}>{school.school_name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sd-form-group">
+                  <label>Chương trình đào tạo *</label>
+                  <select
+                    className="sd-input"
+                    value={importProgramId}
+                    disabled={!importSchoolId || programsLoading}
+                    onChange={(e) => setImportProgramId(e.target.value)}
+                  >
+                    <option value="">Chọn chương trình đào tạo</option>
+                    {programs.map((program) => (
+                      <option key={program.id} value={program.id}>{program.program_name} ({program.program_code})</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              {importFileName && <p style={{ marginTop: '10px' }}>Tệp: {importFileName}. Số dòng còn chờ xử lý: {importRows.length}</p>}
+              {importResult && <p role="status" style={{ marginTop: '10px', color: '#334155' }}>{importResult}</p>}
+              {importRows.some((row) => row.error) && (
+                <div role="alert" style={{ maxHeight: '140px', overflow: 'auto', color: '#b91c1c', fontSize: '12px' }}>
+                  {importRows.filter((row) => row.error).map((row) => (
+                    <div key={row.rowNumber}>Dòng {row.rowNumber}: {row.error}</div>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="sd-modal-footer">
-              <button className="sd-btn-secondary" onClick={() => setIsImportOpen(false)}>Hủy</button>
-              <button className="sd-btn-primary" onClick={() => { setIsImportOpen(false); showToast('Đã nhập thành công hồ sơ sinh viên!'); }}>Tải lên & Xử lý</button>
+              <button className="sd-btn-secondary" disabled={importProcessing} onClick={() => setIsImportOpen(false)}>Hủy</button>
+              <button className="sd-btn-primary" disabled={importProcessing || !importRows.length} onClick={handleProcessImport}>
+                {importProcessing ? 'Đang nhập...' : 'Tải lên & Xử lý'}
+              </button>
             </div>
           </div>
         </div>
@@ -787,14 +1144,32 @@ const SchoolStudents = ({ onNavigate }) => {
                   </div>
                   <div className="sd-form-group">
                     <label>Trường / Cơ sở đào tạo</label>
-                    <input 
-                      type="text" 
-                      className="sd-input" 
-                      placeholder="Ví dụ: Trường Đại học Công nghệ"
-                      disabled={isCertificateIssued}
-                      value={formData.schoolName} 
-                      onChange={(e) => setFormData({...formData, schoolName: e.target.value})} 
-                    />
+                    <select
+                      className="sd-input"
+                      value={formData.schoolId}
+                      disabled={isCertificateIssued || schoolsLoading || isSchoolUser}
+                      onChange={(e) => handleSchoolChange(e.target.value)}
+                    >
+                      <option value="">Chọn trường học</option>
+                      {schools.map((school) => (
+                        <option key={school.id} value={school.id}>{school.school_name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sd-form-group">
+                    <label>Chương trình đào tạo *</label>
+                    <select
+                      className="sd-input"
+                      required={!isCertificateIssued}
+                      value={formData.programId}
+                      disabled={isCertificateIssued || !formData.schoolId || programsLoading}
+                      onChange={(e) => handleProgramChange(e.target.value)}
+                    >
+                      <option value="">Chọn chương trình đào tạo</option>
+                      {programs.map((program) => (
+                        <option key={program.id} value={program.id}>{program.program_name} ({program.program_code})</option>
+                      ))}
+                    </select>
                   </div>
                   <div className="sd-form-group">
                     <label>Email sinh viên *</label>
@@ -861,14 +1236,15 @@ const SchoolStudents = ({ onNavigate }) => {
                     )}
                   </div>
                   <div className="sd-form-group">
-                    <label>Khoa / Ngành *</label>
+                    <label>Ngành theo chương trình đào tạo *</label>
                     <input 
                       type="text" 
                       className="sd-input" 
+                      required={!isCertificateIssued}
+                      readOnly
                       disabled={isCertificateIssued}
-                      placeholder="Ví dụ: Công nghệ thông tin, An toàn thông tin,..."
+                      placeholder="Tự động điền theo chương trình đào tạo"
                       value={formData.department} 
-                      onChange={(e) => setFormData({...formData, department: e.target.value})} 
                     />
                   </div>
                   <div className="sd-form-group">
@@ -926,6 +1302,10 @@ const SchoolStudents = ({ onNavigate }) => {
                   <div className="sd-detail-item">
                     <span className="sd-detail-label">Trường học:</span>
                     <span className="sd-detail-value">{selectedStudent.school_name || selectedStudent.schoolName || '—'}</span>
+                  </div>
+                  <div className="sd-detail-item">
+                    <span className="sd-detail-label">Chương trình đào tạo:</span>
+                    <span className="sd-detail-value">{selectedStudent.program_name || 'Chưa gán chương trình'}</span>
                   </div>
                   <div className="sd-detail-item">
                     <span className="sd-detail-label">Email:</span>

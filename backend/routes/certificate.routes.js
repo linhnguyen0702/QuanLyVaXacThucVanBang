@@ -4,7 +4,7 @@ const certController = require('../controllers/certificate.controller');
 const { protect, optionalProtect, authorize } = require('../middleware/auth.middleware');
 
 router.get('/', optionalProtect, certController.getCertificates);
-router.get('/stats/summary', certController.getStatsSummary);
+router.get('/stats/summary', optionalProtect, certController.getStatsSummary);
 router.get('/stats/issuance-trend', protect, authorize('admin', 'school', 'officer'), certController.getIssuanceTrend);
 router.get('/stats/dashboard', protect, authorize('admin', 'school', 'officer'), certController.getDashboardStats);
 router.get('/:id', certController.getCertificateById);

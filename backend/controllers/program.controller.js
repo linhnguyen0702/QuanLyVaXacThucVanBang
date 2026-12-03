@@ -1,25 +1,61 @@
 const db = require('../config/database');
 const { getPagination } = require('../utils/pagination');
 
+const getUserSchoolId = async (user) => {
+  if (!user || user.role !== 'school') return null;
+  const [schools] = await db.query('SELECT id FROM schools WHERE user_id = ? LIMIT 1', [user.id]);
+  return schools[0] ? Number(schools[0].id) : null;
+};
+
+const getProgramSchoolId = async (req, res) => {
+  const schoolId = req.user.role === 'school'
+    ? await getUserSchoolId(req.user)
+    : Number(req.body.school_id);
+
+  if (!schoolId) {
+    res.status(req.user.role === 'school' ? 403 : 400).json({
+      success: false,
+      message: req.user.role === 'school'
+        ? 'Tài khoản chưa được liên kết với trường học.'
+        : 'Vui lòng chọn trường cho chương trình đào tạo.'
+    });
+    return null;
+  }
+
+  const [schools] = await db.query('SELECT id FROM schools WHERE id = ? LIMIT 1', [schoolId]);
+  if (!schools.length) {
+    res.status(400).json({ success: false, message: 'Trường học không tồn tại.' });
+    return null;
+  }
+  return schoolId;
+};
+
 // @desc    Get all training programs
 // @route   GET /api/programs
-// @access  Public
+// @access  Public / Private (School-scoped when authenticated)
 exports.getPrograms = async (req, res, next) => {
   try {
     const { school_id, search, department, status } = req.query;
     const pagination = getPagination(req.query);
+    const userSchoolId = await getUserSchoolId(req.user);
+    if (req.user && req.user.role === 'school' && !userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với trường học.' });
+    }
 
     let query = `
-      SELECT p.*, s.school_name, s.school_code
+      SELECT p.*, s.school_name, s.school_code,
+             (SELECT COUNT(*) FROM certificates c
+              WHERE c.program_id = p.id AND c.status = 'issued') AS issued_certificate_count
       FROM programs p
       LEFT JOIN schools s ON p.school_id = s.id
       WHERE 1=1
     `;
     const params = [];
 
-    if (school_id) {
+    const effectiveSchoolId = userSchoolId || school_id;
+    if (effectiveSchoolId) {
       query += ` AND p.school_id = ?`;
-      params.push(school_id);
+      params.push(effectiveSchoolId);
     }
 
     if (search) {
@@ -41,37 +77,47 @@ exports.getPrograms = async (req, res, next) => {
     query += ` ORDER BY p.created_at DESC`;
 
     let total;
-    let activeTotal;
     if (pagination.requested) {
       const countQuery = `
-        SELECT COUNT(*) AS total,
-               COALESCE(SUM(CASE WHEN p.status = 'active' THEN 1 ELSE 0 END), 0) AS active_total
+        SELECT COUNT(*) AS total
         FROM programs p
         LEFT JOIN schools s ON p.school_id = s.id
         WHERE 1=1
-        ${school_id ? 'AND p.school_id = ?' : ''}
+        ${effectiveSchoolId ? 'AND p.school_id = ?' : ''}
         ${search ? 'AND (p.program_name LIKE ? OR p.program_code LIKE ? OR p.department LIKE ?)' : ''}
         ${department ? 'AND p.department = ?' : ''}
         ${status ? 'AND p.status = ?' : ''}
       `;
-      const [countRows] = await db.query(countQuery, params);
+      const countParams = params.slice();
+      const [countRows] = await db.query(countQuery, countParams);
       total = countRows[0] ? countRows[0].total : 0;
-      activeTotal = countRows[0] ? countRows[0].active_total : 0;
       query += ` LIMIT ? OFFSET ?`;
       params.push(pagination.limit, pagination.offset);
     }
 
     const [programs] = await db.query(query, params);
     if (total === undefined) total = programs.length;
-    if (activeTotal === undefined) {
-      activeTotal = programs.filter((program) => program.status === 'active').length;
-    }
+
+    const [statsRows] = await db.query(
+      `SELECT COUNT(*) AS total,
+              COALESCE(SUM(CASE WHEN p.status = 'active' THEN 1 ELSE 0 END), 0) AS active_total,
+              COALESCE(SUM(CASE WHEN p.status = 'stopped' THEN 1 ELSE 0 END), 0) AS stopped_total,
+              COALESCE(SUM((SELECT COUNT(*) FROM certificates c
+                            WHERE c.program_id = p.id AND c.status = 'issued')), 0) AS issued_total
+       FROM programs p
+       WHERE (? IS NULL OR p.school_id = ?)`,
+      [userSchoolId || school_id || null, userSchoolId || school_id || null]
+    );
+    const stats = statsRows[0] || {};
 
     res.json({
       success: true,
       count: total,
       total,
-      activeTotal,
+      activeTotal: Number(stats.active_total) || 0,
+      stoppedTotal: Number(stats.stopped_total) || 0,
+      issuedTotal: Number(stats.issued_total) || 0,
+      programTotal: Number(stats.total) || 0,
       page: pagination.page,
       limit: pagination.limit,
       programs
@@ -87,30 +133,36 @@ exports.getPrograms = async (req, res, next) => {
 exports.createProgram = async (req, res, next) => {
   try {
     const {
-      school_id, program_code, program_name, sub_name, department, education_system, duration, status
+      program_code, program_name, sub_name, department, education_system, duration, status
     } = req.body;
 
     if (!program_code || !program_name || !department) {
       return res.status(400).json({ success: false, message: 'Vui lòng điền mã chương trình, tên chương trình và khoa quản lý.' });
     }
+    const schoolId = await getProgramSchoolId(req, res);
+    if (!schoolId) return;
 
-    // Kiểm tra trùng mã chương trình
-    const [existCode] = await db.query('SELECT id FROM programs WHERE program_code = ?', [program_code]);
+    const [existCode] = await db.query(
+      'SELECT id FROM programs WHERE school_id = ? AND program_code = ?',
+      [schoolId, program_code]
+    );
     if (existCode.length > 0) {
-      return res.status(400).json({ success: false, message: 'Mã chương trình đào tạo đã tồn tại. Vui lòng chọn mã khác.' });
+      return res.status(400).json({ success: false, message: 'Mã chương trình đã tồn tại tại trường này. Vui lòng chọn mã khác.' });
     }
 
-    // Kiểm tra trùng tên chương trình
-    const [existName] = await db.query('SELECT id FROM programs WHERE program_name = ?', [program_name]);
+    const [existName] = await db.query(
+      'SELECT id FROM programs WHERE school_id = ? AND program_name = ?',
+      [schoolId, program_name]
+    );
     if (existName.length > 0) {
-      return res.status(400).json({ success: false, message: 'Tên chương trình đào tạo đã tồn tại. Vui lòng chọn tên khác.' });
+      return res.status(400).json({ success: false, message: 'Tên chương trình đã tồn tại tại trường này. Vui lòng chọn tên khác.' });
     }
 
     const [result] = await db.query(
       `INSERT INTO programs (school_id, program_code, program_name, sub_name, department, education_system, duration, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        school_id || 1,
+        schoolId,
         program_code,
         program_name,
         sub_name || 'Chương trình chuẩn',
@@ -138,7 +190,7 @@ exports.createProgram = async (req, res, next) => {
     });
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') {
-      return res.status(400).json({ success: false, message: 'Mã chương trình đào tạo đã tồn tại.' });
+      return res.status(400).json({ success: false, message: 'Mã hoặc tên chương trình đã tồn tại tại trường này.' });
     }
     next(error);
   }
@@ -156,19 +208,36 @@ exports.updateProgram = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Vui lòng điền mã chương trình, tên chương trình và khoa quản lý.' });
     }
 
-    // Kiểm tra trùng mã chương trình (ngoại trừ bản ghi hiện tại)
-    const [existCode] = await db.query('SELECT id FROM programs WHERE program_code = ? AND id != ?', [program_code, id]);
+    const userSchoolId = await getUserSchoolId(req.user);
+    if (req.user.role === 'school' && !userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với trường học.' });
+    }
+    const [programs] = await db.query(
+      `SELECT id, school_id FROM programs WHERE id = ? ${userSchoolId ? 'AND school_id = ?' : ''}`,
+      userSchoolId ? [id, userSchoolId] : [id]
+    );
+    if (!programs.length) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy chương trình đào tạo.' });
+    }
+    const schoolId = Number(programs[0].school_id);
+
+    const [existCode] = await db.query(
+      'SELECT id FROM programs WHERE school_id = ? AND program_code = ? AND id != ?',
+      [schoolId, program_code, id]
+    );
     if (existCode.length > 0) {
-      return res.status(400).json({ success: false, message: 'Mã chương trình đào tạo đã tồn tại. Vui lòng chọn mã khác.' });
+      return res.status(400).json({ success: false, message: 'Mã chương trình đã tồn tại tại trường này. Vui lòng chọn mã khác.' });
     }
 
-    // Kiểm tra trùng tên chương trình (ngoại trừ bản ghi hiện tại)
-    const [existName] = await db.query('SELECT id FROM programs WHERE program_name = ? AND id != ?', [program_name, id]);
+    const [existName] = await db.query(
+      'SELECT id FROM programs WHERE school_id = ? AND program_name = ? AND id != ?',
+      [schoolId, program_name, id]
+    );
     if (existName.length > 0) {
-      return res.status(400).json({ success: false, message: 'Tên chương trình đào tạo đã tồn tại. Vui lòng chọn tên khác.' });
+      return res.status(400).json({ success: false, message: 'Tên chương trình đã tồn tại tại trường này. Vui lòng chọn tên khác.' });
     }
 
-    const [updateResult] = await db.query(
+    await db.query(
       `UPDATE programs
        SET program_code = ?,
            program_name = ?,
@@ -177,13 +246,11 @@ exports.updateProgram = async (req, res, next) => {
            education_system = ?,
            duration = ?,
            status = ?
-       WHERE id = ?`,
-      [program_code, program_name, sub_name || '', department, education_system || 'Đại học chính quy', duration || '', status || 'active', id]
+       WHERE id = ? ${userSchoolId ? 'AND school_id = ?' : ''}`,
+      userSchoolId
+        ? [program_code, program_name, sub_name || '', department, education_system || 'Đại học chính quy', duration || '', status || 'active', id, userSchoolId]
+        : [program_code, program_name, sub_name || '', department, education_system || 'Đại học chính quy', duration || '', status || 'active', id]
     );
-
-    if (updateResult.affectedRows === 0) {
-      return res.status(404).json({ success: false, message: 'Không tìm thấy chương trình đào tạo.' });
-    }
 
     const [updated] = await db.query('SELECT * FROM programs WHERE id = ?', [id]);
 
@@ -202,7 +269,7 @@ exports.updateProgram = async (req, res, next) => {
     });
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') {
-      return res.status(400).json({ success: false, message: 'Mã chương trình đào tạo đã tồn tại.' });
+      return res.status(400).json({ success: false, message: 'Mã hoặc tên chương trình đã tồn tại tại trường này.' });
     }
     next(error);
   }
@@ -214,8 +281,33 @@ exports.updateProgram = async (req, res, next) => {
 exports.deleteProgram = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const [programs] = await db.query('SELECT program_code, program_name FROM programs WHERE id = ?', [id]);
-    await db.query('DELETE FROM programs WHERE id = ?', [id]);
+    const userSchoolId = await getUserSchoolId(req.user);
+    if (req.user.role === 'school' && !userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với trường học.' });
+    }
+    const [programs] = await db.query(
+      `SELECT program_code, program_name FROM programs WHERE id = ? ${userSchoolId ? 'AND school_id = ?' : ''}`,
+      userSchoolId ? [id, userSchoolId] : [id]
+    );
+    if (!programs.length) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy chương trình đào tạo.' });
+    }
+    const [linkedRows] = await db.query(
+      `SELECT
+         EXISTS (SELECT 1 FROM students WHERE program_id = ?) AS has_students,
+         EXISTS (SELECT 1 FROM certificates WHERE program_id = ?) AS has_certificates`,
+      [id, id]
+    );
+    if (Number(linkedRows[0].has_students) || Number(linkedRows[0].has_certificates)) {
+      return res.status(409).json({
+        success: false,
+        message: 'Không thể xóa chương trình vì đang có sinh viên hoặc văn bằng liên quan.'
+      });
+    }
+    await db.query(
+      `DELETE FROM programs WHERE id = ? ${userSchoolId ? 'AND school_id = ?' : ''}`,
+      userSchoolId ? [id, userSchoolId] : [id]
+    );
     if (req.user && programs.length > 0) {
       await db.query(
         `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_value, ip_address)

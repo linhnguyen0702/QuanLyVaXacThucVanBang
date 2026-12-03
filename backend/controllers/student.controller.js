@@ -26,25 +26,38 @@ const isAtLeastEighteen = (dateOfBirth, today = new Date()) => {
 
 const normalizeSchoolName = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
 
+const getUserSchoolId = async (user) => {
+  if (!user || user.role !== 'school') return null;
+  const [schools] = await db.query('SELECT id FROM schools WHERE user_id = ? LIMIT 1', [user.id]);
+  return schools[0] ? Number(schools[0].id) : null;
+};
+
 // @desc    Get all students
 // @route   GET /api/students
-// @access  Private / Public
+// @access  Private / Public (school-scoped for school accounts)
 exports.getStudents = async (req, res, next) => {
   try {
     const { search, school_id, status, department } = req.query;
     const pagination = getPagination(req.query);
+    const userSchoolId = await getUserSchoolId(req.user);
+    if (req.user && req.user.role === 'school' && !userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với trường học.' });
+    }
 
     let query = `
       SELECT st.*, COALESCE(s.school_name, st.school_name) AS school_name, s.school_code,
+             p.program_name,
              EXISTS (
                SELECT 1 FROM certificates c
                WHERE c.student_id = st.id AND c.status = 'issued'
              ) AS has_issued_certificate
       FROM students st
       LEFT JOIN schools s ON st.school_id = s.id
+      LEFT JOIN programs p ON p.id = st.program_id
       WHERE 1=1
     `;
     const params = [];
+    const effectiveSchoolId = userSchoolId || school_id;
 
     if (search) {
       query += ` AND (st.student_code LIKE ? OR st.full_name LIKE ? OR st.email LIKE ? OR st.id_number LIKE ? OR COALESCE(s.school_name, st.school_name) LIKE ?)`;
@@ -52,9 +65,9 @@ exports.getStudents = async (req, res, next) => {
       params.push(searchPattern, searchPattern, searchPattern, searchPattern, searchPattern);
     }
 
-    if (school_id) {
+    if (effectiveSchoolId) {
       query += ` AND st.school_id = ?`;
-      params.push(school_id);
+      params.push(effectiveSchoolId);
     }
 
     if (status) {
@@ -77,7 +90,7 @@ exports.getStudents = async (req, res, next) => {
         LEFT JOIN schools s ON st.school_id = s.id
         WHERE 1=1
         ${search ? 'AND (st.student_code LIKE ? OR st.full_name LIKE ? OR st.email LIKE ? OR st.id_number LIKE ? OR COALESCE(s.school_name, st.school_name) LIKE ?)' : ''}
-        ${school_id ? 'AND st.school_id = ?' : ''}
+        ${effectiveSchoolId ? 'AND st.school_id = ?' : ''}
         ${status ? 'AND st.graduation_status = ?' : ''}
         ${department ? 'AND st.department = ?' : ''}
       `;
@@ -112,14 +125,17 @@ exports.getStudentById = async (req, res, next) => {
 
     const [rows] = await db.query(
       `SELECT st.*, COALESCE(s.school_name, st.school_name) AS school_name, s.school_code,
+              p.program_name,
               EXISTS (
                 SELECT 1 FROM certificates c
                 WHERE c.student_id = st.id AND c.status = 'issued'
               ) AS has_issued_certificate
        FROM students st
        LEFT JOIN schools s ON st.school_id = s.id
-       WHERE st.id = ? OR st.student_code = ? OR st.email = ?`,
-      [id, id, id]
+       LEFT JOIN programs p ON p.id = st.program_id
+       WHERE (st.id = ? OR st.student_code = ? OR st.email = ?)
+         ${req.user && req.user.role === 'school' ? 'AND st.school_id = (SELECT id FROM schools WHERE user_id = ? LIMIT 1)' : ''}`,
+      req.user && req.user.role === 'school' ? [id, id, id, req.user.id] : [id, id, id]
     );
 
     if (rows.length === 0) {
@@ -141,7 +157,7 @@ exports.getStudentById = async (req, res, next) => {
 exports.createStudent = async (req, res, next) => {
   try {
     const {
-      school_id, school_name, student_code, full_name, email, date_of_birth,
+      school_id, program_id, school_name, student_code, full_name, email, date_of_birth,
       gender, id_number, place_of_birth, nationality, department, class_name, graduation_status
     } = req.body;
 
@@ -149,8 +165,13 @@ exports.createStudent = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Vui lòng cung cấp đủ thông tin sinh viên bắt buộc (MSSV, Họ tên, Email, Ngày sinh, Số CCCD).' });
     }
 
+    const userSchoolId = await getUserSchoolId(req.user);
+    if (req.user.role === 'school' && !userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với trường học.' });
+    }
+    const selectedSchoolId = userSchoolId || school_id;
     const trimmedSchoolName = typeof school_name === 'string' ? school_name.trim() : '';
-    if (!school_id && !trimmedSchoolName) {
+    if (!selectedSchoolId && !trimmedSchoolName) {
       return res.status(400).json({
         success: false,
         message: 'Vui lòng chọn trường học có trong danh sách Quản lý trường học.'
@@ -158,10 +179,10 @@ exports.createStudent = async (req, res, next) => {
     }
 
     let matchedSchool;
-    if (school_id) {
+    if (selectedSchoolId) {
       const [schoolRows] = await db.query(
         'SELECT id, school_name, school_code FROM schools WHERE id = ? LIMIT 1',
-        [school_id]
+        [selectedSchoolId]
       );
       matchedSchool = schoolRows[0];
       if (
@@ -191,6 +212,27 @@ exports.createStudent = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: 'Trường học không có trong danh sách Quản lý trường học. Vui lòng đồng bộ hoặc thêm trường trước khi tạo sinh viên.'
+      });
+    }
+
+    if (userSchoolId && Number(matchedSchool.id) !== userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Bạn chỉ có thể thêm sinh viên thuộc trường đang quản lý.' });
+    }
+    if (!program_id) {
+      return res.status(400).json({ success: false, message: 'Vui lòng chọn chương trình đào tạo của sinh viên.' });
+    }
+    const [programRows] = await db.query(
+      'SELECT id, program_name FROM programs WHERE id = ? AND school_id = ? LIMIT 1',
+      [program_id, matchedSchool.id]
+    );
+    if (!programRows.length) {
+      return res.status(400).json({ success: false, message: 'Chương trình đào tạo không thuộc trường đã chọn.' });
+    }
+    const studentDepartment = typeof department === 'string' ? department.trim() : '';
+    if (!studentDepartment || normalizeSchoolName(studentDepartment) !== normalizeSchoolName(programRows[0].program_name)) {
+      return res.status(400).json({
+        success: false,
+        message: `Ngành của sinh viên phải khớp với tên chương trình "${programRows[0].program_name}".`
       });
     }
 
@@ -261,10 +303,11 @@ exports.createStudent = async (req, res, next) => {
     }
 
     const [result] = await db.query(
-      `INSERT INTO students (school_id, school_name, student_code, full_name, email, date_of_birth, gender, id_number, place_of_birth, nationality, department, class_name, graduation_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO students (school_id, program_id, school_name, student_code, full_name, email, date_of_birth, gender, id_number, place_of_birth, nationality, department, class_name, graduation_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         matchedSchool.id,
+        program_id,
         matchedSchool.school_name,
         trimmedCode,
         full_name.trim(),
@@ -274,14 +317,19 @@ exports.createStudent = async (req, res, next) => {
         trimmedIdNumber,
         place_of_birth || null,
         nationality || 'Việt Nam',
-        department || 'Công nghệ thông tin',
+        studentDepartment,
         class_name || 'K65',
         graduation_status || 'eligible'
       ]
     );
 
     const [newStudent] = await db.query(
-      `SELECT st.*, COALESCE(s.school_name, st.school_name) AS school_name, s.school_code FROM students st LEFT JOIN schools s ON st.school_id = s.id WHERE st.id = ?`,
+      `SELECT st.*, COALESCE(s.school_name, st.school_name) AS school_name, s.school_code,
+              p.program_name
+       FROM students st
+       LEFT JOIN schools s ON st.school_id = s.id
+       LEFT JOIN programs p ON p.id = st.program_id
+       WHERE st.id = ?`,
       [result.insertId]
     );
 
@@ -318,15 +366,22 @@ exports.createStudent = async (req, res, next) => {
 exports.updateStudent = async (req, res, next) => {
   try {
     const { id } = req.params;
+    const userSchoolId = await getUserSchoolId(req.user);
+    if (req.user.role === 'school' && !userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với trường học.' });
+    }
     const [existingStudents] = await db.query(
       `SELECT st.id,
+              st.school_id,
+              st.program_id,
+             st.department,
               EXISTS (
                 SELECT 1 FROM certificates c
                 WHERE c.student_id = st.id AND c.status = 'issued'
               ) AS has_issued_certificate
        FROM students st
-       WHERE st.id = ?`,
-      [id]
+       WHERE st.id = ? ${userSchoolId ? 'AND st.school_id = ?' : ''}`,
+      userSchoolId ? [id, userSchoolId] : [id]
     );
     if (existingStudents.length === 0) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy thông tin sinh viên.' });
@@ -345,7 +400,7 @@ exports.updateStudent = async (req, res, next) => {
     }
 
     const {
-      school_id, school_name, full_name, email, date_of_birth, gender, id_number,
+      school_id, program_id, school_name, full_name, email, date_of_birth, gender, id_number,
       place_of_birth, nationality, department, class_name, graduation_status
     } = req.body;
 
@@ -430,10 +485,39 @@ exports.updateStudent = async (req, res, next) => {
       resolvedSchoolName = matchedSchool.school_name;
     }
 
+    const targetSchoolId = resolvedSchoolId || Number(existingStudents[0].school_id);
+    const targetProgramId = program_id === undefined || program_id === null || program_id === ''
+      ? existingStudents[0].program_id
+      : Number(program_id);
+    const targetDepartment = department === undefined || department === null
+      ? existingStudents[0].department
+      : String(department).trim();
+    if (userSchoolId && targetSchoolId !== userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Bạn chỉ có thể quản lý sinh viên thuộc trường đang quản lý.' });
+    }
+    if (targetProgramId) {
+      const [programRows] = await db.query(
+        'SELECT id, program_name FROM programs WHERE id = ? AND school_id = ? LIMIT 1',
+        [targetProgramId, targetSchoolId]
+      );
+      if (!programRows.length) {
+        return res.status(400).json({ success: false, message: 'Chương trình đào tạo không thuộc trường đã chọn.' });
+      }
+      if (!targetDepartment || normalizeSchoolName(targetDepartment) !== normalizeSchoolName(programRows[0].program_name)) {
+        return res.status(400).json({
+          success: false,
+          message: `Ngành của sinh viên phải khớp với tên chương trình "${programRows[0].program_name}".`
+        });
+      }
+    } else if (program_id !== undefined || resolvedSchoolId || department !== undefined) {
+      return res.status(400).json({ success: false, message: 'Vui lòng chọn chương trình đào tạo thuộc trường đã chọn.' });
+    }
+
     const canEditIssuedStudent = Object.keys(req.body).every((field) => ['email', 'id_number'].includes(field));
     const [updateResult] = await db.query(
       `UPDATE students
        SET school_id = COALESCE(?, school_id),
+           program_id = COALESCE(?, program_id),
            school_name = COALESCE(?, school_name),
            full_name = COALESCE(?, full_name),
            email = COALESCE(?, email),
@@ -450,7 +534,7 @@ exports.updateStudent = async (req, res, next) => {
            SELECT 1 FROM certificates c
            WHERE c.student_id = students.id AND c.status = 'issued'
          ))`,
-      [resolvedSchoolId, resolvedSchoolName, full_name, trimmedEmail, date_of_birth, gender, trimmedIdNumber, place_of_birth, nationality, department, class_name, graduation_status, id, canEditIssuedStudent ? 1 : 0]
+      [resolvedSchoolId, targetProgramId, resolvedSchoolName, full_name, trimmedEmail, date_of_birth, gender, trimmedIdNumber, place_of_birth, nationality, targetDepartment, class_name, graduation_status, id, canEditIssuedStudent ? 1 : 0]
     );
 
     if (updateResult.affectedRows === 0 && !canEditIssuedStudent) {
@@ -470,7 +554,12 @@ exports.updateStudent = async (req, res, next) => {
     }
 
     const [updated] = await db.query(
-      `SELECT st.*, COALESCE(s.school_name, st.school_name) AS school_name, s.school_code FROM students st LEFT JOIN schools s ON st.school_id = s.id WHERE st.id = ?`,
+      `SELECT st.*, COALESCE(s.school_name, st.school_name) AS school_name, s.school_code,
+              p.program_name
+       FROM students st
+       LEFT JOIN schools s ON st.school_id = s.id
+       LEFT JOIN programs p ON p.id = st.program_id
+       WHERE st.id = ?`,
       [id]
     );
 
@@ -506,8 +595,21 @@ exports.updateStudent = async (req, res, next) => {
 exports.deleteStudent = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const [students] = await db.query('SELECT student_code, full_name FROM students WHERE id = ?', [id]);
-    await db.query('DELETE FROM students WHERE id = ?', [id]);
+    const userSchoolId = await getUserSchoolId(req.user);
+    if (req.user.role === 'school' && !userSchoolId) {
+      return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với trường học.' });
+    }
+    const [students] = await db.query(
+      `SELECT student_code, full_name FROM students WHERE id = ? ${userSchoolId ? 'AND school_id = ?' : ''}`,
+      userSchoolId ? [id, userSchoolId] : [id]
+    );
+    if (!students.length) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên thuộc phạm vi quản lý.' });
+    }
+    await db.query(
+      `DELETE FROM students WHERE id = ? ${userSchoolId ? 'AND school_id = ?' : ''}`,
+      userSchoolId ? [id, userSchoolId] : [id]
+    );
     if (req.user && students.length > 0) {
       await db.query(
         `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_value, ip_address)

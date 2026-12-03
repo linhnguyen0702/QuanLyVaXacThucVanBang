@@ -1,19 +1,27 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
   FaPlus, FaUniversity, FaSearch, FaEye, FaEdit, FaTrash, 
-  FaCheck, FaTimes, FaShieldAlt, FaSpinner, FaExclamationTriangle
+  FaCheck, FaTimes, FaShieldAlt, FaSpinner
 } from 'react-icons/fa';
 import { api } from '../../services/api';
 import Pagination from '../../components/Pagination/Pagination';
 
 const PAGE_SIZE = 10;
+const isVerifiedValue = (value) => value === true || value === 1 || value === '1' || value === 'true';
+const formatCount = (value) => new Intl.NumberFormat('vi-VN').format(Number(value) || 0);
+const formatWalletAddress = (address) => {
+  if (!address) return 'Chưa cập nhật';
+  return address.length > 18 ? `${address.slice(0, 10)}...${address.slice(-6)}` : address;
+};
 
 const AdminSchools = () => {
   const [schools, setSchools] = useState([]);
+  const [schoolAccounts, setSchoolAccounts] = useState([]);
   const [totalSchools, setTotalSchools] = useState(0);
   const [verifiedSchools, setVerifiedSchools] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
 
@@ -33,6 +41,7 @@ const AdminSchools = () => {
   };
 
   const [formData, setFormData] = useState({
+    userId: '',
     schoolName: '',
     schoolCode: '',
     schoolType: 'university',
@@ -40,11 +49,12 @@ const AdminSchools = () => {
     licenseNumber: '',
     website: '',
     walletAddress: '',
-    isVerified: true
+    isVerified: false
   });
 
   const fetchSchools = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await api.getSchools({
         search: searchQuery,
@@ -52,13 +62,18 @@ const AdminSchools = () => {
         page,
         limit: PAGE_SIZE
       });
-      if (res && res.success) {
-        setSchools(res.schools || []);
-        setTotalSchools(res.total || 0);
-        setVerifiedSchools(res.verifiedTotal || 0);
+      if (!res?.success || !Array.isArray(res.schools)) {
+        throw new Error(res?.message || 'Không thể tải danh sách trường học.');
       }
+      setSchools(res.schools);
+      setTotalSchools(Number(res.total) || 0);
+      setVerifiedSchools(Number(res.verifiedTotal) || 0);
     } catch (err) {
       console.error('Failed to load schools:', err);
+      setSchools([]);
+      setTotalSchools(0);
+      setVerifiedSchools(0);
+      setLoadError(err.message || 'Không thể tải dữ liệu trường học.');
     } finally {
       setLoading(false);
     }
@@ -67,6 +82,23 @@ const AdminSchools = () => {
   useEffect(() => {
     fetchSchools();
   }, [fetchSchools]);
+
+  useEffect(() => {
+    let active = true;
+    const fetchSchoolAccounts = async () => {
+      try {
+        const response = await api.getUsers({ role: 'school' });
+        if (!response?.success || !Array.isArray(response.users)) {
+          throw new Error(response?.message || 'Không thể tải tài khoản trường học.');
+        }
+        if (active) setSchoolAccounts(response.users);
+      } catch (error) {
+        console.error('Failed to load school accounts:', error);
+      }
+    };
+    fetchSchoolAccounts();
+    return () => { active = false; };
+  }, []);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -84,6 +116,7 @@ const AdminSchools = () => {
 
   const handleOpenAdd = () => {
     setFormData({
+      userId: '',
       schoolName: '',
       schoolCode: '',
       schoolType: 'university',
@@ -91,7 +124,7 @@ const AdminSchools = () => {
       licenseNumber: '',
       website: '',
       walletAddress: '',
-      isVerified: true
+      isVerified: false
     });
     setFormError('');
     setIsAddOpen(true);
@@ -150,13 +183,15 @@ const AdminSchools = () => {
 
     try {
       const res = await api.createSchool({
+        user_id: formData.userId || null,
         school_name: name,
         school_code: code,
         school_type: formData.schoolType,
         establishment_year: formData.establishmentYear,
         license_number: formData.licenseNumber,
         website: formData.website,
-        wallet_address: formData.walletAddress
+        wallet_address: formData.walletAddress,
+        is_verified: formData.isVerified
       });
 
       if (res && res.success) {
@@ -179,6 +214,7 @@ const AdminSchools = () => {
   const handleOpenEdit = (sch) => {
     setSelectedSchool(sch);
     setFormData({
+      userId: sch.user_id ? String(sch.user_id) : '',
       schoolName: sch.school_name || sch.schoolName || '',
       schoolCode: sch.school_code || sch.schoolCode || '',
       schoolType: sch.school_type || sch.schoolType || 'university',
@@ -186,7 +222,7 @@ const AdminSchools = () => {
       licenseNumber: sch.license_number || sch.licenseNumber || '',
       website: sch.website || '',
       walletAddress: sch.wallet_address || sch.walletAddress || '',
-      isVerified: sch.is_verified ?? sch.isVerified ?? true
+      isVerified: isVerifiedValue(sch.is_verified ?? sch.isVerified)
     });
     setFormError('');
     setIsEditOpen(true);
@@ -249,13 +285,15 @@ const AdminSchools = () => {
 
     try {
       const res = await api.updateSchool(selectedSchool.id, {
+        user_id: formData.userId || null,
         school_name: name,
         school_code: code,
         school_type: formData.schoolType,
         establishment_year: formData.establishmentYear,
         license_number: formData.licenseNumber,
         website: formData.website,
-        wallet_address: formData.walletAddress
+        wallet_address: formData.walletAddress,
+        is_verified: formData.isVerified
       });
       if (res && res.success) {
         setIsEditOpen(false);
@@ -309,7 +347,7 @@ const AdminSchools = () => {
       <div className="sd-page-header">
         <div className="sd-page-title-area">
           <h2>Quản lý Trường học &amp; Đơn vị cấp bằng</h2>
-          <p>Danh sách các cơ sở giáo dục và xác minh thông tin đơn vị cấp văn bằng trong hệ thống.</p>
+          <p>Danh sách cơ sở giáo dục, số văn bằng và trạng thái xác minh trong hệ thống.</p>
         </div>
         <button className="sd-btn-primary" onClick={handleOpenAdd}>
           <FaPlus /> Thêm trường mới
@@ -330,10 +368,10 @@ const AdminSchools = () => {
         <div className="sd-stat-card">
           <div className="sd-stat-icon-box green"><FaShieldAlt /></div>
           <div className="sd-stat-content">
-            <span className="sd-stat-label">Đã xác minh Blockchain</span>
+            <span className="sd-stat-label">Trường đã xác minh</span>
             <div className="sd-stat-val-row">
               <span className="sd-stat-value">{verifiedSchools}</span>
-              <span className="sd-stat-badge green">Đã kết nối ví</span>
+              <span className="sd-stat-badge green">Theo trạng thái hệ thống</span>
             </div>
           </div>
         </div>
@@ -367,6 +405,19 @@ const AdminSchools = () => {
           </div>
         </div>
 
+        {loadError && (
+          <div role="alert" style={{
+            margin: '12px 0',
+            padding: '12px 16px',
+            border: '1px solid #fca5a5',
+            borderRadius: '8px',
+            backgroundColor: '#fef2f2',
+            color: '#991b1b'
+          }}>
+            {loadError}
+          </div>
+        )}
+
         <div className="sd-table-container">
           <table className="sd-table">
             <thead>
@@ -387,6 +438,12 @@ const AdminSchools = () => {
                     <FaSpinner className="fa-spin" style={{ marginRight: '8px' }} /> Đang tải danh sách trường học...
                   </td>
                 </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan="7" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                    Không thể hiển thị danh sách trường học do lỗi tải dữ liệu.
+                  </td>
+                </tr>
               ) : filteredSchools.length > 0 ? (
                 filteredSchools.map(sch => (
                   <tr key={sch.id}>
@@ -397,12 +454,14 @@ const AdminSchools = () => {
                     </td>
                     <td>{getTypeLabel(sch.school_type || sch.schoolType)}</td>
                     <td className="sd-bc-detail-val">
-                      {(sch.wallet_address || sch.walletAddress || '0x...').substring(0, 10)}...
+                      {formatWalletAddress(sch.wallet_address || sch.walletAddress)}
                     </td>
-                    <td className="sd-td-bold">{(sch.certificate_count || sch.certificateCount || 0).toLocaleString()}</td>
+                    <td className="sd-td-bold">{formatCount(sch.certificate_count)}</td>
                     <td>
-                      <span className="sd-badge green">
-                        <FaCheck style={{marginRight: '4px'}} /> Đã xác minh
+                      <span className={`sd-badge ${isVerifiedValue(sch.is_verified ?? sch.isVerified) ? 'green' : 'red'}`}>
+                        {isVerifiedValue(sch.is_verified ?? sch.isVerified)
+                          ? <><FaCheck style={{ marginRight: '4px' }} /> Đã xác minh</>
+                          : <><FaTimes style={{ marginRight: '4px' }} /> Chưa xác minh</>}
                       </span>
                     </td>
                     <td className="sd-actions">
@@ -453,6 +512,15 @@ const AdminSchools = () => {
                   </div>
                 )}
                 <div className="sd-form-grid">
+                  <div className="sd-form-group full-width">
+                    <label>Tài khoản quản lý trường</label>
+                    <select className="sd-input" value={formData.userId} onChange={(e) => setFormData({ ...formData, userId: e.target.value })}>
+                      <option value="">Chưa liên kết tài khoản</option>
+                      {schoolAccounts.map((account) => (
+                        <option key={account.id} value={account.id}>{account.full_name} — {account.email}</option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="sd-form-group">
                     <label>Tên trường học *</label>
                     <input 
@@ -524,6 +592,13 @@ const AdminSchools = () => {
                       onChange={(e) => setFormData({...formData, walletAddress: e.target.value})} 
                     />
                   </div>
+                  <div className="sd-form-group full-width">
+                    <label>Trạng thái xác minh</label>
+                    <select className="sd-input" value={String(formData.isVerified)} onChange={(e) => setFormData({ ...formData, isVerified: e.target.value === 'true' })}>
+                      <option value="false">Chưa xác minh</option>
+                      <option value="true">Đã xác minh</option>
+                    </select>
+                  </div>
                 </div>
               </div>
               <div className="sd-modal-footer">
@@ -563,6 +638,15 @@ const AdminSchools = () => {
                   </div>
                 )}
                 <div className="sd-form-grid">
+                  <div className="sd-form-group full-width">
+                    <label>Tài khoản quản lý trường</label>
+                    <select className="sd-input" value={formData.userId} onChange={(e) => setFormData({ ...formData, userId: e.target.value })}>
+                      <option value="">Chưa liên kết tài khoản</option>
+                      {schoolAccounts.map((account) => (
+                        <option key={account.id} value={account.id}>{account.full_name} — {account.email}</option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="sd-form-group">
                     <label>Tên trường học *</label>
                     <input 
@@ -628,6 +712,13 @@ const AdminSchools = () => {
                       onChange={(e) => setFormData({...formData, walletAddress: e.target.value})} 
                     />
                   </div>
+                  <div className="sd-form-group full-width">
+                    <label>Trạng thái xác minh</label>
+                    <select className="sd-input" value={String(formData.isVerified)} onChange={(e) => setFormData({ ...formData, isVerified: e.target.value === 'true' })}>
+                      <option value="false">Chưa xác minh</option>
+                      <option value="true">Đã xác minh</option>
+                    </select>
+                  </div>
                 </div>
               </div>
               <div className="sd-modal-footer">
@@ -676,6 +767,14 @@ const AdminSchools = () => {
                   <div className="sd-detail-item">
                     <span className="sd-detail-label">Website:</span>
                     <span className="sd-detail-value">{selectedSchool.website || 'Chưa cập nhật'}</span>
+                  </div>
+                  <div className="sd-detail-item">
+                    <span className="sd-detail-label">Số văn bằng:</span>
+                    <span className="sd-detail-value">{formatCount(selectedSchool.certificate_count)}</span>
+                  </div>
+                  <div className="sd-detail-item">
+                    <span className="sd-detail-label">Trạng thái xác minh:</span>
+                    <span className="sd-detail-value">{isVerifiedValue(selectedSchool.is_verified ?? selectedSchool.isVerified) ? 'Đã xác minh' : 'Chưa xác minh'}</span>
                   </div>
                 </div>
                 <div className="sd-cert-hash-box" style={{ marginTop: '16px' }}>

@@ -1,17 +1,33 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
-  FaPlus, FaBook, FaUserGraduate, FaSearch, 
-  FaEye, FaEdit, FaTrash, FaTimes, FaCheck, FaSpinner, FaExclamationTriangle
+  FaPlus, FaBook, FaUserGraduate, FaSearch, FaStopCircle, FaCertificate,
+  FaEye, FaEdit, FaTrash, FaTimes, FaCheck, FaSpinner
 } from 'react-icons/fa';
 import { api } from '../../services/api';
 import Pagination from '../../components/Pagination/Pagination';
 
 const PAGE_SIZE = 10;
 
+const getStoredUser = () => {
+  try {
+    return JSON.parse(localStorage.getItem('user') || 'null');
+  } catch (error) {
+    return null;
+  }
+};
+
 const SchoolPrograms = () => {
+  const currentUser = getStoredUser();
+  const isSchoolUser = currentUser?.role === 'school';
+  const [schools, setSchools] = useState([]);
+  const [schoolError, setSchoolError] = useState('');
+  const [schoolFilter, setSchoolFilter] = useState('');
   const [programs, setPrograms] = useState([]);
   const [totalPrograms, setTotalPrograms] = useState(0);
+  const [programCount, setProgramCount] = useState(0);
   const [activePrograms, setActivePrograms] = useState(0);
+  const [stoppedPrograms, setStoppedPrograms] = useState(0);
+  const [issuedCertificates, setIssuedCertificates] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -35,6 +51,7 @@ const SchoolPrograms = () => {
   };
 
   const [formData, setFormData] = useState({
+    schoolId: '',
     code: '',
     name: '',
     sub: '',
@@ -44,10 +61,40 @@ const SchoolPrograms = () => {
     status: 'active'
   });
 
+  useEffect(() => {
+    let active = true;
+    const fetchSchools = async () => {
+      try {
+        const response = await api.getSchools();
+        if (!response?.success || !Array.isArray(response.schools)) {
+          throw new Error(response?.message || 'Không thể tải danh sách trường học.');
+        }
+        const availableSchools = isSchoolUser
+          ? response.schools.filter((school) => Number(school.user_id) === Number(currentUser.id))
+          : response.schools;
+        if (active) {
+          setSchools(availableSchools);
+          if (isSchoolUser && availableSchools[0]) {
+            setSchoolFilter(String(availableSchools[0].id));
+            setFormData((current) => ({ ...current, schoolId: String(availableSchools[0].id) }));
+          }
+          if (isSchoolUser && !availableSchools.length) {
+            setSchoolError('Tài khoản chưa được liên kết với trường học.');
+          }
+        }
+      } catch (error) {
+        if (active) setSchoolError(error.message || 'Không thể tải danh sách trường học.');
+      }
+    };
+    fetchSchools();
+    return () => { active = false; };
+  }, [currentUser?.id, isSchoolUser]);
+
   const fetchPrograms = useCallback(async () => {
     setLoading(true);
     try {
       const res = await api.getPrograms({
+        school_id: schoolFilter,
         search: searchQuery,
         department: deptFilter,
         status: statusFilter,
@@ -57,14 +104,17 @@ const SchoolPrograms = () => {
       if (res && res.success) {
         setPrograms(res.programs || []);
         setTotalPrograms(res.total || 0);
+        setProgramCount(res.programTotal || 0);
         setActivePrograms(res.activeTotal || 0);
+        setStoppedPrograms(res.stoppedTotal || 0);
+        setIssuedCertificates(res.issuedTotal || 0);
       }
     } catch (err) {
       console.error('Failed to load programs:', err);
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, deptFilter, statusFilter, page]);
+  }, [schoolFilter, searchQuery, deptFilter, statusFilter, page]);
 
   useEffect(() => {
     fetchPrograms();
@@ -88,6 +138,7 @@ const SchoolPrograms = () => {
 
   const handleOpenAdd = () => {
     setFormData({
+      schoolId: schoolFilter || '',
       code: '',
       name: '',
       sub: '',
@@ -107,10 +158,15 @@ const SchoolPrograms = () => {
       setFormError('Vui lòng nhập đầy đủ mã chương trình, tên chương trình và khoa trực thuộc!');
       return;
     }
+    if (!formData.schoolId) {
+      setFormError('Vui lòng chọn trường học quản lý chương trình.');
+      return;
+    }
 
     // Kiểm tra trùng mã chương trình (frontend)
     const isDupCode = programs.some(
-      p => (p.program_code || p.code || '').toString().trim().toLowerCase() === formData.code.trim().toLowerCase()
+      p => Number(p.school_id) === Number(formData.schoolId)
+        && (p.program_code || p.code || '').toString().trim().toLowerCase() === formData.code.trim().toLowerCase()
     );
     if (isDupCode) {
       showAlertModal(
@@ -122,7 +178,8 @@ const SchoolPrograms = () => {
 
     // Kiểm tra trùng tên chương trình (frontend)
     const isDupName = programs.some(
-      p => (p.program_name || p.name || '').trim().toLowerCase() === formData.name.trim().toLowerCase()
+      p => Number(p.school_id) === Number(formData.schoolId)
+        && (p.program_name || p.name || '').trim().toLowerCase() === formData.name.trim().toLowerCase()
     );
     if (isDupName) {
       showAlertModal(
@@ -134,6 +191,7 @@ const SchoolPrograms = () => {
 
     try {
       const res = await api.createProgram({
+        school_id: Number(formData.schoolId),
         program_code: formData.code,
         program_name: formData.name,
         sub_name: formData.sub,
@@ -163,6 +221,7 @@ const SchoolPrograms = () => {
   const handleOpenEdit = (prog) => {
     setSelectedProg(prog);
     setFormData({
+      schoolId: String(prog.school_id || ''),
       code: prog.program_code || prog.code || '',
       name: prog.program_name || prog.name || '',
       sub: prog.sub_name || prog.sub || '',
@@ -187,6 +246,7 @@ const SchoolPrograms = () => {
     // Kiểm tra trùng mã chương trình với chương trình khác (frontend)
     const isDupCode = programs.some(
       p => p.id !== selectedProg.id &&
+           Number(p.school_id) === Number(selectedProg.school_id) &&
            (p.program_code || p.code || '').toString().trim().toLowerCase() === formData.code.trim().toLowerCase()
     );
     if (isDupCode) {
@@ -200,6 +260,7 @@ const SchoolPrograms = () => {
     // Kiểm tra trùng tên chương trình với chương trình khác (frontend)
     const isDupName = programs.some(
       p => p.id !== selectedProg.id &&
+           Number(p.school_id) === Number(selectedProg.school_id) &&
            (p.program_name || p.name || '').trim().toLowerCase() === formData.name.trim().toLowerCase()
     );
     if (isDupName) {
@@ -276,6 +337,7 @@ const SchoolPrograms = () => {
           <FaPlus /> Thêm chương trình
         </button>
       </div>
+      {schoolError && <p role="alert" style={{ color: '#b91c1c', marginBottom: '16px' }}>{schoolError}</p>}
 
       <div className="sd-stats-row">
         <div className="sd-stat-card">
@@ -283,7 +345,7 @@ const SchoolPrograms = () => {
           <div className="sd-stat-content">
             <span className="sd-stat-label">Tổng số chương trình</span>
             <div className="sd-stat-val-row">
-              <span className="sd-stat-value">{totalPrograms}</span>
+              <span className="sd-stat-value">{programCount}</span>
               <span className="sd-stat-badge green">Chương trình</span>
             </div>
           </div>
@@ -295,6 +357,26 @@ const SchoolPrograms = () => {
             <div className="sd-stat-val-row">
               <span className="sd-stat-value">{activePrograms}</span>
               <span className="sd-stat-badge green">Hoạt động</span>
+            </div>
+          </div>
+        </div>
+        <div className="sd-stat-card">
+          <div className="sd-stat-icon-box" style={{ background: '#fee2e2', color: '#b91c1c' }}><FaStopCircle /></div>
+          <div className="sd-stat-content">
+            <span className="sd-stat-label">Ngừng đào tạo</span>
+            <div className="sd-stat-val-row">
+              <span className="sd-stat-value">{stoppedPrograms}</span>
+              <span className="sd-stat-badge" style={{ background: '#fee2e2', color: '#b91c1c' }}>Chương trình</span>
+            </div>
+          </div>
+        </div>
+        <div className="sd-stat-card">
+          <div className="sd-stat-icon-box purple"><FaCertificate /></div>
+          <div className="sd-stat-content">
+            <span className="sd-stat-label">Văn bằng đã cấp</span>
+            <div className="sd-stat-val-row">
+              <span className="sd-stat-value">{issuedCertificates}</span>
+              <span className="sd-stat-badge purple">Văn bằng</span>
             </div>
           </div>
         </div>
@@ -316,6 +398,21 @@ const SchoolPrograms = () => {
                 }}
               />
             </div>
+            <select
+              className="sd-select"
+              value={schoolFilter}
+              onChange={(e) => {
+                setSchoolFilter(e.target.value);
+                setPage(1);
+              }}
+              disabled={isSchoolUser}
+              aria-label="Lọc chương trình theo trường"
+            >
+              {!isSchoolUser && <option value="">Tất cả trường</option>}
+              {schools.map((school) => (
+                <option key={school.id} value={school.id}>{school.school_name}</option>
+              ))}
+            </select>
             <select className="sd-select" value={deptFilter} onChange={(e) => {
               setDeptFilter(e.target.value);
               setPage(1);
@@ -333,6 +430,7 @@ const SchoolPrograms = () => {
               <option value="active">Đang đào tạo</option>
               <option value="paused">Tạm dừng</option>
               <option value="completed">Hoàn tất</option>
+              <option value="stopped">Ngừng đào tạo</option>
             </select>
           </div>
         </div>
@@ -341,20 +439,18 @@ const SchoolPrograms = () => {
           <table className="sd-table">
             <thead>
               <tr>
-                <th>Mã chương trình</th>
+                <th>Mã CTĐT</th>
                 <th>Tên chương trình</th>
-                <th>Khoa / Ngành</th>
-                <th>Hệ đào tạo</th>
+                <th>Trường đào tạo</th>
                 <th>Thời gian</th>
                 <th>Trạng thái</th>
-                <th>Đã cấp bằng</th>
                 <th>Thao tác</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="8" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                  <td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
                     <FaSpinner className="fa-spin" style={{ marginRight: '8px' }} /> Đang tải danh sách chương trình...
                   </td>
                 </tr>
@@ -366,15 +462,13 @@ const SchoolPrograms = () => {
                       <td className="sd-td-bold">{row.program_code || row.code}</td>
                       <td>
                         <div className="sd-td-bold">{row.program_name || row.name}</div>
-                        <div className="sd-td-subtext">{row.sub_name || row.sub}</div>
+                        <div className="sd-td-subtext">{row.department || row.dept}</div>
                       </td>
-                      <td>{row.department || row.dept}</td>
-                      <td>{row.education_system || row.system}</td>
+                      <td>{row.school_name || '—'}</td>
                       <td>{row.duration}</td>
                       <td>
                         <span className={`sd-badge ${stat.class}`}>{stat.label}</span>
                       </td>
-                      <td className="sd-td-bold">{row.issued_count || row.count || 0}</td>
                       <td className="sd-actions">
                         <button className="sd-action-btn" title="Xem" onClick={() => handleOpenView(row)}><FaEye /></button>
                         <button className="sd-action-btn" title="Sửa" onClick={() => handleOpenEdit(row)}><FaEdit /></button>
@@ -385,7 +479,7 @@ const SchoolPrograms = () => {
                 })
               ) : (
                 <tr>
-                  <td colSpan="8" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                  <td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
                     Không tìm thấy chương trình phù hợp.
                   </td>
                 </tr>
@@ -410,6 +504,21 @@ const SchoolPrograms = () => {
             <form onSubmit={handleAddSubmit}>
               <div className="sd-modal-body">
                 <div className="sd-form-grid">
+                  <div className="sd-form-group">
+                    <label>Trường học *</label>
+                    <select
+                      className="sd-input"
+                      required
+                      value={formData.schoolId}
+                      disabled={isSchoolUser}
+                      onChange={(e) => setFormData({ ...formData, schoolId: e.target.value })}
+                    >
+                      <option value="">Chọn trường học</option>
+                      {schools.map((school) => (
+                        <option key={school.id} value={school.id}>{school.school_name} ({school.school_code})</option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="sd-form-group">
                     <label>Mã chương trình *</label>
                     <input 
@@ -527,6 +636,17 @@ const SchoolPrograms = () => {
             <form onSubmit={handleEditSubmit}>
               <div className="sd-modal-body">
                 <div className="sd-form-grid">
+                  <div className="sd-form-group full-width">
+                    <label>Trường đang quản lý</label>
+                    <select className="sd-input" value={formData.schoolId} disabled>
+                      {schools.map((school) => (
+                        <option key={school.id} value={school.id}>{school.school_name} ({school.school_code})</option>
+                      ))}
+                      {!schools.some((school) => String(school.id) === formData.schoolId) && (
+                        <option value={formData.schoolId}>{selectedProg.school_name || `Trường #${formData.schoolId}`}</option>
+                      )}
+                    </select>
+                  </div>
                   <div className="sd-form-group">
                     <label>Mã chương trình *</label>
                     <input 
@@ -633,6 +753,14 @@ const SchoolPrograms = () => {
               <div className="sd-detail-card">
                 <div className="sd-detail-grid">
                   <div className="sd-detail-item">
+                    <span className="sd-detail-label">Trường đào tạo:</span>
+                    <span className="sd-detail-value">{selectedProg.school_name || '—'}</span>
+                  </div>
+                  <div className="sd-detail-item">
+                    <span className="sd-detail-label">Mã trường:</span>
+                    <span className="sd-detail-value">{selectedProg.school_code || '—'}</span>
+                  </div>
+                  <div className="sd-detail-item">
                     <span className="sd-detail-label">Mã chương trình:</span>
                     <span className="sd-detail-value">{selectedProg.program_code || selectedProg.code}</span>
                   </div>
@@ -650,11 +778,23 @@ const SchoolPrograms = () => {
                   </div>
                   <div className="sd-detail-item">
                     <span className="sd-detail-label">Hệ đào tạo:</span>
-                    <span className="sd-detail-value">{selectedProg.education_system || selectedProg.system} ({selectedProg.duration})</span>
+                    <span className="sd-detail-value">{selectedProg.education_system || selectedProg.system}</span>
+                  </div>
+                  <div className="sd-detail-item">
+                    <span className="sd-detail-label">Thời gian đào tạo:</span>
+                    <span className="sd-detail-value">{selectedProg.duration || '—'}</span>
                   </div>
                   <div className="sd-detail-item">
                     <span className="sd-detail-label">Số bằng đã cấp:</span>
-                    <span className="sd-detail-value">{selectedProg.issued_count || selectedProg.count || 0}</span>
+                    <span className="sd-detail-value">{selectedProg.issued_certificate_count || 0}</span>
+                  </div>
+                  <div className="sd-detail-item">
+                    <span className="sd-detail-label">Trạng thái:</span>
+                    <span className="sd-detail-value">{getStatusLabel(selectedProg.status).label}</span>
+                  </div>
+                  <div className="sd-detail-item">
+                    <span className="sd-detail-label">Mã bản ghi:</span>
+                    <span className="sd-detail-value">{selectedProg.id}</span>
                   </div>
                 </div>
               </div>

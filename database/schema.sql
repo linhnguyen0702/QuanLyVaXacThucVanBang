@@ -77,7 +77,8 @@ CREATE TABLE schools (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
     INDEX idx_school_code (school_code),
-    INDEX idx_wallet_address (wallet_address)
+    INDEX idx_wallet_address (wallet_address),
+    UNIQUE KEY uq_school_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =========================================================================================
@@ -87,7 +88,7 @@ CREATE TABLE schools (
 CREATE TABLE programs (
     id INT PRIMARY KEY AUTO_INCREMENT,
     school_id INT NOT NULL,
-    program_code VARCHAR(50) UNIQUE NOT NULL,
+    program_code VARCHAR(50) NOT NULL,
     program_name VARCHAR(255) NOT NULL,
     sub_name VARCHAR(255) DEFAULT 'Chương trình chuẩn',
     department VARCHAR(255) NOT NULL,
@@ -99,7 +100,9 @@ CREATE TABLE programs (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
     INDEX idx_program_code (program_code),
-    INDEX idx_department (department)
+    INDEX idx_department (department),
+    UNIQUE KEY uq_program_school_code (school_id, program_code),
+    UNIQUE KEY uq_program_school_name (school_id, program_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =========================================================================================
@@ -110,6 +113,7 @@ CREATE TABLE students (
     id INT PRIMARY KEY AUTO_INCREMENT,
     user_id INT,
     school_id INT NOT NULL,
+    program_id INT,
     school_name VARCHAR(255) DEFAULT 'Trường Đại học Công nghệ',
     student_code VARCHAR(50) UNIQUE NOT NULL,
     full_name VARCHAR(255) NOT NULL,
@@ -126,8 +130,10 @@ CREATE TABLE students (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
     FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
+    FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE RESTRICT,
     INDEX idx_student_code (student_code),
     INDEX idx_id_number (id_number),
+    INDEX idx_student_program (program_id),
     INDEX idx_graduation_status (graduation_status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -162,7 +168,7 @@ CREATE TABLE certificates (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
     FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
-    FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE SET NULL,
+    FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE RESTRICT,
     INDEX idx_certificate_code (certificate_code),
     INDEX idx_certificate_hash (certificate_hash),
     INDEX idx_blockchain_tx_hash (blockchain_tx_hash),
@@ -305,7 +311,12 @@ INSERT INTO users (email, password_hash, full_name, role, phone, department, pos
 INSERT INTO schools (user_id, school_name, school_code, school_type, establishment_year, license_number, website, wallet_address, is_verified, certificate_count) VALUES 
 (1, 'Trường Đại học Công nghệ - ĐHQGHN', 'UET-VNU', 'university', 2004, 'GP-1234/BGDDT', 'https://uet.vnu.edu.vn', '0xA3f2d9b7eC81452D819280dEAc429e81', TRUE, 12450),
 (NULL, 'Trường Đại học Bách khoa Hà Nội', 'HUST', 'university', 1956, 'GP-5678/BGDDT', 'https://hust.edu.vn', '0xB821c9e4a11295D31918aC391e82A123', TRUE, 28900),
-(NULL, 'Học viện Công nghệ Bưu chính Viễn thông', 'PTIT', 'institute', 1997, 'GP-9912/BGDDT', 'https://ptit.edu.vn', '0xC918237192831823719bA90812736154', FALSE, 8400);
+(NULL, 'Học viện Công nghệ Bưu chính Viễn thông', 'PTIT', 'institute', 1997, 'GP-9912/BGDDT', 'https://ptit.edu.vn', '0xC918237192831823719bA90812736154', FALSE, 8400),
+(NULL, 'Trường Đại học Kinh tế Quốc dân', 'NEU', 'university', 1956, 'GP-NEU-2026', 'https://neu.edu.vn', '0xa1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4', TRUE, 0),
+(NULL, 'Trường Đại học Công nghệ Thông tin - ĐHQG TP.HCM', 'UIT-VNUHCM', 'university', 2006, 'GP-UIT-2026', 'https://uit.edu.vn', '0xb2c3d4e5b2c3d4e5b2c3d4e5b2c3d4e5b2c3d4e5', TRUE, 0),
+(NULL, 'Trường Đại học FPT', 'FPTU', 'university', 2006, 'GP-FPTU-2026', 'https://daihoc.fpt.edu.vn', '0xc3d4e5f6c3d4e5f6c3d4e5f6c3d4e5f6c3d4e5f6', TRUE, 0),
+(NULL, 'Trường Đại học Công nghiệp', 'HaUI', 'university', 2005, 'GP-HaUI-2026', 'https://haui.edu.vn', '0xd4e5f6a7d4e5f6a7d4e5f6a7d4e5f6a7d4e5f6a7', TRUE, 0),
+(NULL, 'Trường Đại Học Điện Lực', 'EPU', 'university', 1961, 'GP-EPU-2026', 'https://epu.edu.vn', '0xe5f6a7b8e5f6a7b8e5f6a7b8e5f6a7b8e5f6a7b8', TRUE, 0);
 
 -- 3. Thêm chương trình đào tạo mẫu
 INSERT INTO programs (school_id, program_code, program_name, sub_name, department, education_system, duration, status, issued_count) VALUES 
@@ -314,11 +325,45 @@ INSERT INTO programs (school_id, program_code, program_name, sub_name, departmen
 (1, 'CTDT-HTTT-01', 'Hệ thống thông tin', 'Chương trình chuẩn', 'Khoa Công nghệ thông tin', 'Đại học chính quy', '4 năm', 'active', 1256),
 (1, 'CTDT-QTKD-01', 'Quản trị kinh doanh', 'Chương trình chuẩn', 'Khoa Kinh tế', 'Đại học chính quy', '4 năm', 'active', 3102);
 
+-- Chương trình mẫu bổ sung, liên kết theo mã trường để không phụ thuộc ID tự tăng.
+INSERT INTO programs (school_id, program_code, program_name, sub_name, department, education_system, duration, status)
+SELECT s.id, p.program_code, p.program_name, 'Chương trình chuẩn', p.department, p.education_system, p.duration, 'active'
+FROM schools s
+JOIN (
+    SELECT 'HUST' AS school_code, 'CTDT-HUST-CNTT' AS program_code, 'Công nghệ thông tin' AS program_name, 'Khoa Công nghệ thông tin' AS department, 'Đại học chính quy' AS education_system, '4.5 năm' AS duration
+    UNION ALL SELECT 'HUST', 'CTDT-HUST-DTVT', 'Kỹ thuật điện tử - viễn thông', 'Khoa Điện tử viễn thông', 'Đại học chính quy', '5 năm'
+    UNION ALL SELECT 'HUST', 'CTDT-HUST-CK', 'Kỹ thuật cơ khí', 'Khoa Cơ khí', 'Đại học chính quy', '5 năm'
+    UNION ALL SELECT 'PTIT', 'CTDT-PTIT-ATTT', 'An toàn thông tin', 'Khoa An toàn thông tin', 'Đại học chính quy', '4.5 năm'
+    UNION ALL SELECT 'PTIT', 'CTDT-PTIT-DTVT', 'Kỹ thuật điện tử viễn thông', 'Khoa Điện tử viễn thông', 'Đại học chính quy', '4.5 năm'
+    UNION ALL SELECT 'PTIT', 'CTDT-PTIT-QTKD', 'Quản trị kinh doanh', 'Khoa Quản trị kinh doanh', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'NEU', 'CTDT-NEU-KTQT', 'Kinh tế quốc tế', 'Khoa Kinh tế quốc tế', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'NEU', 'CTDT-NEU-TCNH', 'Tài chính - Ngân hàng', 'Khoa Tài chính - Ngân hàng', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'NEU', 'CTDT-NEU-KT', 'Kế toán', 'Khoa Kế toán', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'UIT-VNUHCM', 'CTDT-UIT-CNTT', 'Công nghệ thông tin', 'Khoa Công nghệ thông tin', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'UIT-VNUHCM', 'CTDT-UIT-KHDL', 'Khoa học dữ liệu', 'Khoa Khoa học và Kỹ thuật thông tin', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'UIT-VNUHCM', 'CTDT-UIT-ATTT', 'An toàn thông tin', 'Khoa An toàn thông tin', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'FPTU', 'CTDT-FPTU-KTPM', 'Kỹ thuật phần mềm', 'Khoa Công nghệ thông tin', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'FPTU', 'CTDT-FPTU-AI', 'Trí tuệ nhân tạo', 'Khoa Công nghệ thông tin', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'FPTU', 'CTDT-FPTU-QTKD', 'Quản trị kinh doanh', 'Khoa Quản trị kinh doanh', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'HaUI', 'CTDT-HAUI-CK', 'Công nghệ kỹ thuật cơ khí', 'Khoa Cơ khí', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'HaUI', 'CTDT-HAUI-OTO', 'Công nghệ kỹ thuật ô tô', 'Khoa Công nghệ ô tô', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'HaUI', 'CTDT-HAUI-KT', 'Kế toán', 'Khoa Kế toán', 'Đại học chính quy', '4 năm'
+    UNION ALL SELECT 'EPU', 'CTDT-EPU-DIEN', 'Hệ thống điện', 'Khoa Kỹ thuật điện', 'Đại học chính quy', '4.5 năm'
+    UNION ALL SELECT 'EPU', 'CTDT-EPU-DT', 'Công nghệ kỹ thuật điện - điện tử', 'Khoa Kỹ thuật điện', 'Đại học chính quy', '4.5 năm'
+    UNION ALL SELECT 'EPU', 'CTDT-EPU-NL', 'Quản lý năng lượng', 'Khoa Quản lý năng lượng', 'Đại học chính quy', '4 năm'
+) p ON p.school_code = s.school_code
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM programs existing
+    WHERE existing.school_id = s.id
+      AND (existing.program_code = p.program_code OR existing.program_name = p.program_name)
+);
+
 -- 4. Thêm sinh viên mẫu
-INSERT INTO students (user_id, school_id, school_name, student_code, full_name, email, date_of_birth, gender, id_number, place_of_birth, nationality, department, class_name, graduation_status) VALUES 
-(NULL, 1, 'Trường Đại học Công nghệ - ĐHQGHN', '20201123', 'Trần Thị B', 'tranthib@school.edu.vn', '2002-05-14', 'Nữ', '001198001234', 'Hà Nội', 'Việt Nam', 'Công nghệ thông tin', 'CNTT-01 K65', 'issued'),
-(NULL, 1, 'Trường Đại học Công nghệ - ĐHQGHN', '20203492', 'Lê Văn C', 'levanc@school.edu.vn', '2002-08-20', 'Nam', '001198005678', 'Hải Phòng', 'Việt Nam', 'Khoa học máy tính', 'KHMT-02 K65', 'eligible'),
-(NULL, 1, 'Trường Đại học Công nghệ - ĐHQGHN', '20210045', 'Phạm Minh Tuấn', 'tuanpm@school.edu.vn', '2003-01-10', 'Nam', '001198009988', 'Nam Định', 'Việt Nam', 'Kỹ thuật phần mềm', 'KTPM-01 K66', 'studying');
+INSERT INTO students (user_id, school_id, program_id, school_name, student_code, full_name, email, date_of_birth, gender, id_number, place_of_birth, nationality, department, class_name, graduation_status) VALUES
+(NULL, 1, 1, 'Trường Đại học Công nghệ - ĐHQGHN', '20201123', 'Trần Thị B', 'tranthib@school.edu.vn', '2002-05-14', 'Nữ', '001198001234', 'Hà Nội', 'Việt Nam', 'Công nghệ thông tin', 'CNTT-01 K65', 'issued'),
+(NULL, 1, 2, 'Trường Đại học Công nghệ - ĐHQGHN', '20203492', 'Lê Văn C', 'levanc@school.edu.vn', '2002-08-20', 'Nam', '001198005678', 'Hải Phòng', 'Việt Nam', 'Kỹ thuật phần mềm', 'KHMT-02 K65', 'eligible'),
+(NULL, 1, 2, 'Trường Đại học Công nghệ - ĐHQGHN', '20210045', 'Phạm Minh Tuấn', 'tuanpm@school.edu.vn', '2003-01-10', 'Nam', '001198009988', 'Nam Định', 'Việt Nam', 'Kỹ thuật phần mềm', 'KTPM-01 K66', 'studying');
 
 -- 5. Thêm văn bằng đã cấp mẫu
 INSERT INTO certificates (certificate_code, student_id, school_id, program_id, student_code, student_name, major, degree_type, education_mode, gpa, classification, issue_date, decision_number, certificate_hash, blockchain_tx_hash, status) VALUES 
