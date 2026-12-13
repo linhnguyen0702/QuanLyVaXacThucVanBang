@@ -36,6 +36,7 @@ const LoginPage = () => {
   const connectionErrorMessage = 'Không thể kết nối tới máy chủ. Vui lòng kiểm tra kết nối và thử lại.';
   const [googleLoading, setGoogleLoading] = useState(false);
   const [userType, setUserType] = useState('student');
+  const [showOfficerRole, setShowOfficerRole] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -96,7 +97,10 @@ const LoginPage = () => {
         localStorage.setItem('rememberedEmail', emailToRestore);
       }
       if (savedPassword) setPassword(savedPassword);
-      if (savedRole) setUserType(savedRole);
+      if (savedRole) {
+        setUserType(savedRole);
+        if (savedRole === 'officer') setShowOfficerRole(true);
+      }
       setRememberMe(true);
     }
   }, []);
@@ -123,15 +127,15 @@ const LoginPage = () => {
         let isRoleValid = true;
         let mismatchError = '';
 
-        if (userType === 'student' && actualRole !== 'student') {
+        if (actualRole !== userType) {
           isRoleValid = false;
-          mismatchError = `Tài khoản '${email}' không thuộc vai trò 'Sinh viên'. Vui lòng chuyển sang chọn vai trò Nhà trường hoặc Cán bộ đào tạo.`;
-        } else if (userType === 'school' && !['admin', 'school'].includes(actualRole)) {
-          isRoleValid = false;
-          mismatchError = `Tài khoản '${email}' không thuộc vai trò 'Nhà trường'. Vui lòng chọn lại vai trò 'Sinh viên' hoặc 'Cán bộ đào tạo'.`;
-        } else if (userType === 'officer' && !['admin', 'officer'].includes(actualRole)) {
-          isRoleValid = false;
-          mismatchError = `Tài khoản '${email}' không thuộc vai trò 'Cán bộ đào tạo'. Vui lòng chọn lại vai trò phù hợp.`;
+          const roleLabels = {
+            student: 'Sinh viên',
+            admin: 'Quản lý hệ thống',
+            school: 'Nhà trường',
+            officer: 'Cán bộ đào tạo'
+          };
+          mismatchError = `Tài khoản '${email}' không thuộc vai trò '${roleLabels[userType]}'. Vui lòng chọn lại vai trò phù hợp.`;
         }
 
         if (!isRoleValid) {
@@ -217,11 +221,7 @@ const LoginPage = () => {
       }
 
       const actualRole = res.user.role;
-      const roleMatches = userType === 'student'
-        ? actualRole === 'student'
-        : userType === 'school'
-          ? ['admin', 'school'].includes(actualRole)
-          : ['admin', 'officer'].includes(actualRole);
+      const roleMatches = actualRole === userType;
 
       if (!roleMatches) {
         setErrorMessage(`Tài khoản Google này không thuộc vai trò đã chọn (${userType}).`);
@@ -328,21 +328,41 @@ const LoginPage = () => {
                 </button>
                 <button
                   type="button"
+                  className={`user-type-btn ${userType === 'admin' ? 'active' : ''}`}
+                  onClick={() => setUserType('admin')}
+                >
+                  <FaShieldAlt />
+                  <span>Quản lý</span>
+                </button>
+                <button
+                  type="button"
                   className={`user-type-btn ${userType === 'school' ? 'active' : ''}`}
                   onClick={() => setUserType('school')}
                 >
                   <FaUniversity />
                   <span>Nhà trường</span>
                 </button>
-                <button
-                  type="button"
-                  className={`user-type-btn ${userType === 'officer' ? 'active' : ''}`}
-                  onClick={() => setUserType('officer')}
-                >
-                  <FaUserTie />
-                  <span>Cán bộ đào tạo</span>
-                </button>
               </div>
+              <button
+                type="button"
+                className="other-role-toggle"
+                aria-expanded={showOfficerRole}
+                onClick={() => setShowOfficerRole(!showOfficerRole)}
+              >
+                {showOfficerRole ? 'Ẩn vai trò khác' : 'Vai trò khác'}
+              </button>
+              {showOfficerRole && (
+                <div className="user-type-buttons other-role-buttons">
+                  <button
+                    type="button"
+                    className={`user-type-btn ${userType === 'officer' ? 'active' : ''}`}
+                    onClick={() => setUserType('officer')}
+                  >
+                    <FaUserTie />
+                    <span>Cán bộ đào tạo</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <form onSubmit={handleLogin} className="login-form">
@@ -547,7 +567,8 @@ const LoginPage = () => {
                         onChange={(e) => setSupportFormData({ ...supportFormData, targetRole: e.target.value })}
                       >
                         <option value="student">Sinh viên</option>
-                        <option value="school">Nhà trường (Quản trị)</option>
+                        <option value="admin">Quản lý</option>
+                        <option value="school">Nhà trường</option>
                         <option value="officer">Cán bộ đào tạo</option>
                       </select>
                     </div>

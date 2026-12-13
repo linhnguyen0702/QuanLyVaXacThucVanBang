@@ -5,6 +5,7 @@ import { api } from '../../services/api'
 import Pagination from '../../components/Pagination/Pagination'
 import CertificateDiplomaPreview from '../../components/CertificateDiplomaPreview'
 import CertificateBlockchainInfo from '../../components/CertificateBlockchainInfo'
+import CertificateStudentContactInfo from '../../components/CertificateStudentContactInfo'
 import { formatDateDisplay } from '../../utils/dateUtils'
 import { downloadCertificatePdf } from '../../utils/downloadCertificatePdf'
 import './CertificateListPage.css'
@@ -232,6 +233,7 @@ const CertificateListPage = () => {
                 status: selectedCertificate.status,
                 certificateHash: selectedCertificate.certificate_hash
               }} />
+              <CertificateStudentContactInfo email={selectedCertificate.student_email} />
               <CertificateBlockchainInfo certificate={selectedCertificate} />
             </div>
             <footer className="cert-view-modal-footer">

@@ -98,26 +98,33 @@ exports.getPrograms = async (req, res, next) => {
     const [programs] = await db.query(query, params);
     if (total === undefined) total = programs.length;
 
-    const [statsRows] = await db.query(
+    const statsSchoolId = userSchoolId || school_id || null;
+    const [programStatsRows] = await db.query(
       `SELECT COUNT(*) AS total,
               COALESCE(SUM(CASE WHEN p.status = 'active' THEN 1 ELSE 0 END), 0) AS active_total,
-              COALESCE(SUM(CASE WHEN p.status = 'stopped' THEN 1 ELSE 0 END), 0) AS stopped_total,
-              COALESCE(SUM((SELECT COUNT(*) FROM certificates c
-                            WHERE c.program_id = p.id AND c.status = 'issued')), 0) AS issued_total
+              COALESCE(SUM(CASE WHEN p.status = 'stopped' THEN 1 ELSE 0 END), 0) AS stopped_total
        FROM programs p
        WHERE (? IS NULL OR p.school_id = ?)`,
-      [userSchoolId || school_id || null, userSchoolId || school_id || null]
+      [statsSchoolId, statsSchoolId]
     );
-    const stats = statsRows[0] || {};
+    const [certificateStatsRows] = await db.query(
+      `SELECT COUNT(*) AS issued_total
+       FROM certificates c
+       WHERE c.status = 'issued'
+         AND (? IS NULL OR c.school_id = ?)`,
+      [statsSchoolId, statsSchoolId]
+    );
+    const programStats = programStatsRows[0] || {};
+    const certificateStats = certificateStatsRows[0] || {};
 
     res.json({
       success: true,
       count: total,
       total,
-      activeTotal: Number(stats.active_total) || 0,
-      stoppedTotal: Number(stats.stopped_total) || 0,
-      issuedTotal: Number(stats.issued_total) || 0,
-      programTotal: Number(stats.total) || 0,
+      activeTotal: Number(programStats.active_total) || 0,
+      stoppedTotal: Number(programStats.stopped_total) || 0,
+      issuedTotal: Number(certificateStats.issued_total) || 0,
+      programTotal: Number(programStats.total) || 0,
       page: pagination.page,
       limit: pagination.limit,
       programs

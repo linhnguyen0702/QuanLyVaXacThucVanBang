@@ -1431,7 +1431,7 @@ const SchoolStudents = ({ onNavigate }) => {
               {schoolSyncMessage}
             </p>
             <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              {onNavigate && (
+              {onNavigate && currentUser?.role === 'admin' && (
                 <button
                   type="button"
                   className="sd-btn-primary"

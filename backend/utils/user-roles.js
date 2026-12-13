@@ -1,7 +1,7 @@
 const ROLE_POSITIONS = {
   admin: "Quản trị viên Hệ thống Văn bằng số",
-  school: "Quản lý trường",
-  officer: "Cán bộ nhập liệu",
+  school: "Quản lý nhà trường",
+  officer: "Cán bộ đào tạo",
   student: "Sinh viên",
 };
 

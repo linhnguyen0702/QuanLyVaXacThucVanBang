@@ -63,6 +63,7 @@ const MENU_GROUPS = [
     ]
   }
 ];
+const ADMIN_ONLY_MENU_ITEMS = ['schools', 'users', 'roles', 'settings', 'logs'];
 
 const SchoolDashboard = () => {
   const navigate = useNavigate();
@@ -167,19 +168,25 @@ const SchoolDashboard = () => {
 
   const unreadNotifsCount = notifications.filter(n => n.unread).length;
   const userRole = (currentUser && currentUser.role) || localStorage.getItem('userRole') || 'school';
+  const isAdmin = userRole === 'admin';
   const isOfficer = userRole === 'officer';
 
   const filteredMenuGroups = MENU_GROUPS.map(group => {
-    if (isOfficer && group.title === 'Hệ thống') {
-      return {
-        ...group,
-        items: group.items.filter(item => !['users', 'roles', 'settings', 'logs'].includes(item.id))
-      };
-    }
-    return group;
-  });
+    const items = isAdmin
+      ? group.items
+      : group.items.filter(item => !ADMIN_ONLY_MENU_ITEMS.includes(item.id));
+    return {
+      ...group,
+      title: group.title === 'Hệ thống' && !isAdmin ? 'Tài khoản' : group.title,
+      items
+    };
+  }).filter(group => group.items.length > 0);
 
   const renderContent = () => {
+    if (!isAdmin && ADMIN_ONLY_MENU_ITEMS.includes(activeTab)) {
+      return <div>Bạn không có quyền truy cập chức năng này.</div>;
+    }
+
     switch (activeTab) {
       case 'dashboard':
         return <SchoolOverview onNavigate={(tab) => setActiveTab(tab)} />;
@@ -340,7 +347,7 @@ const SchoolDashboard = () => {
                 <div className="sd-user-info">
                   <span className="sd-user-name">{(currentUser && currentUser.full_name) || 'Nguyễn Văn An'}</span>
                   <span className="sd-user-role">
-                    {userRole === 'admin' ? 'Quản trị viên' : userRole === 'officer' ? 'Cán bộ đào tạo' : 'Quản lý nhà trường'}
+                    {isAdmin ? 'Quản lý hệ thống' : isOfficer ? 'Cán bộ đào tạo' : 'Nhà trường'}
                   </span>
                 </div>
                 <FaChevronDown className="sd-user-chevron" />
@@ -360,10 +367,12 @@ const SchoolDashboard = () => {
                     <FaUser className="sd-menu-icon" />
                     <span>Hồ sơ cá nhân</span>
                   </div>
-                  <div className="sd-dropdown-item" onClick={() => { setActiveTab('settings'); setShowUserDropdown(false); }}>
-                    <FaCog className="sd-menu-icon" />
-                    <span>Cài đặt</span>
-                  </div>
+                  {isAdmin && (
+                    <div className="sd-dropdown-item" onClick={() => { setActiveTab('settings'); setShowUserDropdown(false); }}>
+                      <FaCog className="sd-menu-icon" />
+                      <span>Cài đặt</span>
+                    </div>
+                  )}
                   <div className="sd-dropdown-divider"></div>
                   <div className="sd-dropdown-item logout" onClick={handleLogout}>
                     <FaSignOutAlt className="sd-menu-icon" />

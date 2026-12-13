@@ -426,7 +426,7 @@ const AdminSchools = () => {
                 <th>Tên Trường / Học viện</th>
                 <th>Loại hình</th>
                 <th>Địa chỉ ví Blockchain</th>
-                <th>Tổng số văn bằng</th>
+                <th>Văn bằng đã cấp</th>
                 <th>Trạng thái xác minh</th>
                 <th>Thao tác</th>
               </tr>
@@ -456,7 +456,7 @@ const AdminSchools = () => {
                     <td className="sd-bc-detail-val">
                       {formatWalletAddress(sch.wallet_address || sch.walletAddress)}
                     </td>
-                    <td className="sd-td-bold">{formatCount(sch.certificate_count)}</td>
+                    <td className="sd-td-bold">{formatCount(sch.issued_certificate_count)}</td>
                     <td>
                       <span className={`sd-badge ${isVerifiedValue(sch.is_verified ?? sch.isVerified) ? 'green' : 'red'}`}>
                         {isVerifiedValue(sch.is_verified ?? sch.isVerified)
@@ -769,8 +769,8 @@ const AdminSchools = () => {
                     <span className="sd-detail-value">{selectedSchool.website || 'Chưa cập nhật'}</span>
                   </div>
                   <div className="sd-detail-item">
-                    <span className="sd-detail-label">Số văn bằng:</span>
-                    <span className="sd-detail-value">{formatCount(selectedSchool.certificate_count)}</span>
+                    <span className="sd-detail-label">Văn bằng đã cấp:</span>
+                    <span className="sd-detail-value">{formatCount(selectedSchool.issued_certificate_count)}</span>
                   </div>
                   <div className="sd-detail-item">
                     <span className="sd-detail-label">Trạng thái xác minh:</span>

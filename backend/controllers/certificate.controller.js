@@ -128,7 +128,8 @@ exports.getCertificates = async (req, res, next) => {
              COALESCE(registered_school.school_code, s.school_code) AS school_code,
              s.logo_url as school_logo,
              p.program_name, p.program_code,
-             st.date_of_birth AS student_date_of_birth
+             st.date_of_birth AS student_date_of_birth,
+             st.email AS student_email
       FROM certificates c
       LEFT JOIN schools s ON c.school_id = s.id
       LEFT JOIN students st ON c.student_id = st.id
@@ -166,7 +167,7 @@ exports.getCertificates = async (req, res, next) => {
 
     // Count total query
     const countQuery = query.replace(
-      /SELECT c\.\*,\s*COALESCE\(registered_school\.school_name, s\.school_name\) AS school_name,\s*COALESCE\(registered_school\.school_code, s\.school_code\) AS school_code,\s*s\.logo_url as school_logo,\s*p\.program_name, p\.program_code,\s*st\.date_of_birth AS student_date_of_birth/,
+      /SELECT c\.\*,\s*COALESCE\(registered_school\.school_name, s\.school_name\) AS school_name,\s*COALESCE\(registered_school\.school_code, s\.school_code\) AS school_code,\s*s\.logo_url as school_logo,\s*p\.program_name, p\.program_code,\s*st\.date_of_birth AS student_date_of_birth,\s*st\.email AS student_email/,
       'SELECT COUNT(*) as total'
     );
     const [countRows] = await db.query(countQuery, params);
@@ -204,7 +205,8 @@ exports.getCertificateById = async (req, res, next) => {
               s.school_name AS issuing_school_name,
               s.website, s.logo_url as school_logo, s.wallet_address as school_wallet,
               p.program_name, p.program_code, p.education_system,
-              st.date_of_birth, st.id_number, st.gender, st.place_of_birth
+              st.date_of_birth, st.id_number, st.gender, st.place_of_birth,
+              st.email AS student_email
        FROM certificates c
        LEFT JOIN schools s ON c.school_id = s.id
        LEFT JOIN programs p ON c.program_id = p.id

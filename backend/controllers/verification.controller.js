@@ -42,7 +42,7 @@ exports.verifyCertificate = async (req, res, next) => {
               s.website as school_website, s.logo_url as school_logo, s.wallet_address as school_wallet,
               p.program_name, p.program_code, p.education_system,
               p.school_id AS program_school_id,
-              st.date_of_birth, st.id_number, st.gender, st.place_of_birth,
+              st.date_of_birth, st.id_number, st.gender, st.place_of_birth, st.email AS student_email,
               st.student_code AS registered_student_code,
               st.full_name AS registered_student_name,
               st.school_id AS registered_school_id,

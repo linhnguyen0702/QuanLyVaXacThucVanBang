@@ -75,9 +75,9 @@ const SchoolUsers = () => {
       case 'admin':
         return <span className="sd-badge purple">Quản trị viên</span>;
       case 'school':
-        return <span className="sd-badge blue">Quản lý trường</span>;
+        return <span className="sd-badge blue">Nhà trường</span>;
       case 'officer':
-        return <span className="sd-badge orange">Cán bộ nhập liệu</span>;
+        return <span className="sd-badge orange">Cán bộ đào tạo</span>;
       case 'student':
         return <span className="sd-badge teal">Sinh viên</span>;
       case 'viewer':
@@ -292,7 +292,7 @@ const SchoolUsers = () => {
             }}>
               <option value="">Tất cả vai trò</option>
               <option value="admin">Quản trị viên</option>
-              <option value="officer">Cán bộ nhập liệu</option>
+              <option value="officer">Cán bộ đào tạo</option>
               <option value="student">Sinh viên</option>
             </select>
           </div>
@@ -440,7 +440,7 @@ const SchoolUsers = () => {
                     })}>
                       <option value="" disabled>Chọn vai trò</option>
                       <option value="admin">Quản trị viên (Admin)</option>
-                      <option value="officer">Cán bộ nhập liệu</option>
+                      <option value="officer">Cán bộ đào tạo</option>
                       <option value="student">Sinh viên</option>
                     </select>
                   </div>
@@ -522,7 +522,7 @@ const SchoolUsers = () => {
                       ...(e.target.value === 'student' ? { department: '' } : {})
                     })}>
                       <option value="admin">Quản trị viên (Admin)</option>
-                      <option value="officer">Cán bộ nhập liệu</option>
+                      <option value="officer">Cán bộ đào tạo</option>
                       <option value="student">Sinh viên</option>
                     </select>
                   </div>

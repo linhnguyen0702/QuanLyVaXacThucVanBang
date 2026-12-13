@@ -17,7 +17,7 @@ exports.getSchools = async (req, res, next) => {
 
     let query = `
       SELECT s.*,
-             (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id) AS certificate_count
+             (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id AND c.status = 'issued') AS issued_certificate_count
       FROM schools s
       WHERE 1=1
     `;
@@ -82,7 +82,7 @@ exports.getSchoolById = async (req, res, next) => {
 
     const [rows] = await db.query(
       `SELECT s.*,
-              (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id) AS certificate_count
+              (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id AND c.status = 'issued') AS issued_certificate_count
        FROM schools s
        WHERE s.id = ?`,
       [id]
@@ -163,7 +163,7 @@ exports.createSchool = async (req, res, next) => {
 
     const [newSchool] = await db.query(
       `SELECT s.*,
-              (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id) AS certificate_count
+              (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id AND c.status = 'issued') AS issued_certificate_count
        FROM schools s
        WHERE s.id = ?`,
       [result.insertId]
@@ -288,7 +288,7 @@ exports.updateSchool = async (req, res, next) => {
 
     const [updated] = await db.query(
       `SELECT s.*,
-              (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id) AS certificate_count
+              (SELECT COUNT(*) FROM certificates c WHERE c.school_id = s.id AND c.status = 'issued') AS issued_certificate_count
        FROM schools s
        WHERE s.id = ?`,
       [id]

@@ -173,13 +173,19 @@ exports.login = async (req, res, next) => {
           message: `Tài khoản '${email}' không thuộc vai trò 'Sinh viên'. Vui lòng chọn lại đúng vai trò.`,
         });
       }
-      if (role === "school" && !["admin", "school"].includes(user.role)) {
+      if (role === "admin" && user.role !== "admin") {
+        return res.status(400).json({
+          success: false,
+          message: `Tài khoản '${email}' không thuộc vai trò 'Quản lý'. Vui lòng chọn lại đúng vai trò.`,
+        });
+      }
+      if (role === "school" && user.role !== "school") {
         return res.status(400).json({
           success: false,
           message: `Tài khoản '${email}' không thuộc vai trò 'Nhà trường'. Vui lòng chọn lại đúng vai trò.`,
         });
       }
-      if (role === "officer" && !["admin", "officer"].includes(user.role)) {
+      if (role === "officer" && user.role !== "officer") {
         return res.status(400).json({
           success: false,
           message: `Tài khoản '${email}' không thuộc vai trò 'Cán bộ đào tạo'. Vui lòng chọn lại đúng vai trò.`,
@@ -402,7 +408,7 @@ exports.sendSupportRequest = async (req, res, next) => {
   const normalizedName = typeof fullName === "string" ? fullName.trim() : "";
   const normalizedPhone = typeof phone === "string" ? phone.trim() : "";
   const normalizedReason = typeof reason === "string" ? reason.trim() : "";
-  const validRoles = ["student", "school", "officer"];
+  const validRoles = ["admin", "student", "school", "officer"];
 
   if (!["reset", "register"].includes(requestType)) {
     return res.status(400).json({
@@ -453,8 +459,9 @@ exports.sendSupportRequest = async (req, res, next) => {
     register: "Đăng ký tạo tài khoản mới",
   };
   const roleLabels = {
+    admin: "Quản lý",
     student: "Sinh viên",
-    school: "Nhà trường (Quản trị)",
+    school: "Nhà trường",
     officer: "Cán bộ đào tạo",
   };
   const requestLabel = requestLabels[requestType];

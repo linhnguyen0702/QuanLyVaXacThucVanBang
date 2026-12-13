@@ -6,6 +6,7 @@ import {
 } from "react-icons/fa";
 import CertificateBlockchainInfo from "../CertificateBlockchainInfo";
 import CertificateDiplomaPreview from "../CertificateDiplomaPreview";
+import CertificateStudentContactInfo from "../CertificateStudentContactInfo";
 import { formatDateDisplay } from "../../utils/dateUtils";
 import "./CertificateVerificationDialog.css";
 
@@ -97,6 +98,8 @@ const CertificateVerificationDialog = ({
                   certificateHash: certificate.certificate_hash
                 }} />
               </div>
+
+              <CertificateStudentContactInfo email={certificate.student_email} />
 
               {blockchain && (
                 <CertificateBlockchainInfo
