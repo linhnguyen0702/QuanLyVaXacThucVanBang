@@ -1,0 +1,25 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+left to right direction
+skinparam roundcorner 0
+skinparam monochrome true
+skinparam usecaseBackgroundColor #F1F1F1
+skinparam actorStyle stickman
+skinparam nodesep 16
+actor "Quản lý (Admin)" as A
+rectangle "Cài đặt hệ thống" {
+usecase "Cài đặt hệ thống" as Main
+usecase "Xem cấu hình" as U0
+usecase "Sửa thông số" as U1
+usecase "Cấu hình Blockchain" as U2
+usecase "Lưu thay đổi" as U3
+}
+A --> Main
+Main <.. U3 : <<extend>>
+Main <.. U2 : <<extend>>
+Main <.. U1 : <<extend>>
+Main ..> U0 : <<include>>
+@enduml

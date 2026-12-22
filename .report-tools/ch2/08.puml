@@ -1,0 +1,28 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+autonumber 1 1 "<b>0.</b>"
+skinparam monochrome true
+skinparam sequenceMessageAlign left
+skinparam sequenceParticipantBackgroundColor #E8E8E8
+skinparam sequenceLifeLineBackgroundColor white
+skinparam sequenceArrowThickness 1
+actor "Người dùng" as U
+boundary "Giao diện\nđăng nhập" as G
+control "Backend API" as B
+database "MySQL" as D
+U -> G ++ : Mở giao diện
+G --> U -- : Hiển thị màn hình
+U -> G ++ : Nhập email, mật khẩu và chọn\nvai trò
+G -> B ++ : POST /auth/login
+B -> D ++ : Tìm tài khoản theo email
+D --> B -- : Hồ sơ và mật khẩu đã băm
+B -> B : Kiểm tra mật khẩu và tài khoản
+B -> B : Tạo JWT
+B --> G -- : Hồ sơ và JWT
+G -> G : Kiểm tra vai trò và lưu phiên
+G --> U -- : Mở trang theo vai trò
+@enduml

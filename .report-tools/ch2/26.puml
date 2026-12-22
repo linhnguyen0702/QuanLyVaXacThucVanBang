@@ -1,0 +1,26 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+autonumber 1 1 "<b>0.</b>"
+skinparam monochrome true
+skinparam sequenceMessageAlign left
+skinparam sequenceParticipantBackgroundColor #E8E8E8
+skinparam sequenceLifeLineBackgroundColor white
+skinparam sequenceArrowThickness 1
+actor "Người dùng" as U
+boundary "Giao diện\nquản lý chương trình\nđào tạo" as G
+control "Backend API" as B
+database "MySQL" as D
+U -> G ++ : Mở giao diện
+G --> U -- : Hiển thị màn hình
+U -> G ++ : Nhập thông tin chương trình
+G -> B ++ : POST /programs
+B -> B : Kiểm tra mã và trường
+B -> D ++ : Lưu chương trình đào tạo
+D --> B -- : Chương trình đã lưu
+B --> G -- : Trả kết quả xử lý
+G --> U -- : Hiển thị danh sách mới
+@enduml

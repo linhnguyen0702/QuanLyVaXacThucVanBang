@@ -1,0 +1,32 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+autonumber 1 1 "<b>0.</b>"
+skinparam monochrome true
+skinparam sequenceMessageAlign left
+skinparam sequenceParticipantBackgroundColor #E8E8E8
+skinparam sequenceLifeLineBackgroundColor white
+skinparam sequenceArrowThickness 1
+actor "Người dùng" as U
+boundary "Giao diện\nquản lý văn bằng,\nchứng chỉ" as G
+control "Backend API" as B
+database "MySQL" as D
+participant "Blockchain" as L
+U -> G ++ : Mở giao diện
+G --> U -- : Hiển thị màn hình
+U -> G ++ : Duyệt hồ sơ chờ cấp
+G -> B ++ : PUT /certificates/:id
+B -> B : Kiểm tra quyền cấp bằng
+B -> D ++ : Đọc hồ sơ chờ duyệt
+D --> B -- : Dữ liệu và mã băm
+opt Có kết nối và dữ liệu phù hợp
+B -> L ++ : Ghi nhận văn bằng
+L --> B -- : Kết quả giao dịch
+end
+B -> D : Cập nhật trạng thái và mã giao dịch
+B --> G -- : Trả kết quả xử lý
+G --> U -- : Hiển thị trạng thái cấp
+@enduml

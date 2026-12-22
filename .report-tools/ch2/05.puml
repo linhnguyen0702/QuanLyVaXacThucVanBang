@@ -1,0 +1,28 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+autonumber 1 1 "<b>0.</b>"
+skinparam monochrome true
+skinparam sequenceMessageAlign left
+skinparam sequenceParticipantBackgroundColor #E8E8E8
+skinparam sequenceLifeLineBackgroundColor white
+skinparam sequenceArrowThickness 1
+actor "Khách truy cập" as U
+boundary "Giao diện\nđăng ký tài khoản" as G
+control "Backend API" as B
+participant "Dịch vụ email" as D
+actor "Admin" as M
+U -> G ++ : Mở giao diện
+G --> U -- : Hiển thị màn hình
+U -> G ++ : Gửi thông tin liên hệ
+G -> B ++ : POST /auth/support-request
+B -> B : Kiểm tra nội dung yêu cầu
+B -> D ++ : Gửi thư đến hộp thư quản trị
+D --> B -- : Xác nhận gửi thư
+D -> M : Chuyển yêu cầu đăng ký
+B --> G -- : Trả kết quả xử lý
+G --> U -- : Thông báo đã gửi yêu cầu
+@enduml

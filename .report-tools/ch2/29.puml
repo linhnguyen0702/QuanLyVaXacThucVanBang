@@ -1,0 +1,26 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+autonumber 1 1 "<b>0.</b>"
+skinparam monochrome true
+skinparam sequenceMessageAlign left
+skinparam sequenceParticipantBackgroundColor #E8E8E8
+skinparam sequenceLifeLineBackgroundColor white
+skinparam sequenceArrowThickness 1
+actor "Quản lý (Admin)" as U
+boundary "Giao diện\nquản lý trường học" as G
+control "Backend API" as B
+database "MySQL" as D
+U -> G ++ : Mở giao diện
+G --> U -- : Hiển thị màn hình
+U -> G ++ : Chọn trường và sửa dữ liệu
+G -> B ++ : PUT /schools/:id
+B -> B : Kiểm tra quyền quản trị
+B -> D ++ : Cập nhật thông tin trường
+D --> B -- : Bản ghi đã cập nhật
+B --> G -- : Trả kết quả xử lý
+G --> U -- : Hiển thị chi tiết trường
+@enduml

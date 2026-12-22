@@ -1,0 +1,23 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+autonumber 1 1 "<b>0.</b>"
+skinparam monochrome true
+skinparam sequenceMessageAlign left
+skinparam sequenceParticipantBackgroundColor #E8E8E8
+skinparam sequenceLifeLineBackgroundColor white
+skinparam sequenceArrowThickness 1
+actor "Người dùng" as U
+boundary "Giao diện\nđăng xuất" as G
+database "localStorage" as D
+U -> G ++ : Mở giao diện
+G --> U -- : Hiển thị màn hình
+U -> G ++ : Chọn đăng xuất
+G -> G : Kết thúc phiên trên thiết bị
+G -> D ++ : Xóa thông tin phiên
+D --> G -- : Trạng thái đã đăng xuất
+G --> U -- : Rời trang quản lý
+@enduml

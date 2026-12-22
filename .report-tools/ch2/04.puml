@@ -1,0 +1,27 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+left to right direction
+skinparam roundcorner 0
+skinparam monochrome true
+skinparam usecaseBackgroundColor #F1F1F1
+skinparam actorStyle stickman
+skinparam nodesep 16
+actor "Khách truy cập" as K
+actor "Quản lý (Admin)" as A
+rectangle "Đăng ký tài khoản" {
+usecase "Đăng ký tài khoản" as Main
+usecase "Gửi yêu cầu" as U0
+usecase "Kiểm tra liên hệ" as U1
+usecase "Chuyển thư cho Admin" as U2
+usecase "Cấp tài khoản" as U3
+}
+K --> Main
+A --> Main
+Main <.. U3 : <<extend>>
+Main ..> U2 : <<include>>
+Main ..> U1 : <<include>>
+Main <.. U0 : <<extend>>
+@enduml

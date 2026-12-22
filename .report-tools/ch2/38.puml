@@ -1,0 +1,26 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+autonumber 1 1 "<b>0.</b>"
+skinparam monochrome true
+skinparam sequenceMessageAlign left
+skinparam sequenceParticipantBackgroundColor #E8E8E8
+skinparam sequenceLifeLineBackgroundColor white
+skinparam sequenceArrowThickness 1
+actor "Người dùng" as U
+boundary "Giao diện\nquản lý báo cáo" as G
+control "Backend API" as B
+database "MySQL" as D
+U -> G ++ : Mở giao diện
+G --> U -- : Hiển thị màn hình
+U -> G ++ : Chọn loại báo cáo và kỳ
+G -> B ++ : POST /reports/preview
+B -> B : Kiểm tra tiêu chí báo cáo
+B -> D ++ : Tổng hợp và lưu báo cáo
+D --> B -- : Mã báo cáo đã tạo
+B --> G -- : Trả kết quả xử lý
+G --> U -- : Cập nhật lịch sử báo cáo
+@enduml

@@ -1,0 +1,26 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam monochrome true
+node "Máy khách" {
+ [React] as R
+ [localStorage] as S
+ R --> S
+}
+node "Máy chủ ứng dụng" {
+ [Node.js / Express] as B
+}
+database "MySQL" as D
+cloud "Google OAuth" as G
+cloud "Máy chủ thư" as M
+node "Mạng Blockchain" {
+ [CertificateVerification] as C
+}
+R --> B : HTTP / JSON
+B --> D : SQL
+B --> C : JSON-RPC
+B --> M : SMTP
+B --> G : OAuth 2.0
+@enduml

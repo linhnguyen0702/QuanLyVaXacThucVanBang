@@ -1,0 +1,40 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam ArrowColor red
+skinparam activity {
+ BackgroundColor #FFFFBB
+ BorderColor red
+ DiamondBackgroundColor #FFFFBB
+ DiamondBorderColor red
+ StartColor black
+ EndColor black
+ BarColor red
+}
+skinparam swimlaneBorderColor black
+skinparam swimlaneTitleBackgroundColor #F7F7F7
+skinparam swimlaneTitleFontStyle bold
+|Người dùng|
+start
+:Chọn quản lý văn bằng, chứng\nchỉ;
+|Hệ thống|
+:Hiển thị giao diện;
+|Người dùng|
+if (Tiếp tục?) then (Có)
+:Duyệt hồ sơ chờ cấp;
+|Hệ thống|
+:Kiểm tra quyền cấp bằng;
+if (Hợp lệ?) then (Có)
+:Cấp văn bằng và ghi giao\ndịch khi có kết nối;
+:Hiển thị trạng thái cấp;
+else (Không)
+:Không thể hoàn tất cấp\nbằng;
+endif
+else (Không)
+|Người dùng|
+:Thoát;
+endif
+stop
+@enduml

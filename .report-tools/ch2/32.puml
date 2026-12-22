@@ -1,0 +1,32 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+autonumber 1 1 "<b>0.</b>"
+skinparam monochrome true
+skinparam sequenceMessageAlign left
+skinparam sequenceParticipantBackgroundColor #E8E8E8
+skinparam sequenceLifeLineBackgroundColor white
+skinparam sequenceArrowThickness 1
+actor "Người dùng" as U
+boundary "Giao diện\nxác thực văn bằng,\nchứng chỉ" as G
+control "Backend API" as B
+database "MySQL" as D
+participant "Blockchain" as L
+U -> G ++ : Mở giao diện
+G --> U -- : Hiển thị màn hình
+U -> G ++ : Nhập mã hoặc quét QR
+G -> B ++ : POST /verification/verify
+B -> B : Chuẩn hóa mã tra cứu
+B -> D ++ : Tra cứu mã và giá trị băm
+D --> B -- : Hồ sơ và trạng thái
+opt Có kết nối và dữ liệu phù hợp
+B -> L ++ : Đối chiếu văn bằng
+L --> B -- : Kết quả giao dịch
+end
+B -> D : Ghi nhật ký xác thực
+B --> G -- : Trả kết quả xử lý
+G --> U -- : Hiển thị kết quả xác thực
+@enduml

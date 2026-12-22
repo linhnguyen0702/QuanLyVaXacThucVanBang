@@ -1,0 +1,26 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+autonumber 1 1 "<b>0.</b>"
+skinparam monochrome true
+skinparam sequenceMessageAlign left
+skinparam sequenceParticipantBackgroundColor #E8E8E8
+skinparam sequenceLifeLineBackgroundColor white
+skinparam sequenceArrowThickness 1
+actor "Người dùng" as U
+boundary "Giao diện\nquản lý sinh viên" as G
+control "Backend API" as B
+database "MySQL" as D
+U -> G ++ : Mở giao diện
+G --> U -- : Hiển thị màn hình
+U -> G ++ : Nhập hồ sơ sinh viên
+G -> B ++ : POST /students
+B -> B : Kiểm tra trường và chương trình
+B -> D ++ : Thêm bản ghi sinh viên
+D --> B -- : Mã hồ sơ vừa tạo
+B --> G -- : Trả kết quả xử lý
+G --> U -- : Làm mới danh sách
+@enduml

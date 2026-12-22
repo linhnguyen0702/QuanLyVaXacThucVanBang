@@ -1,0 +1,47 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam ArrowColor red
+skinparam activity {
+ BackgroundColor #FFFFBB
+ BorderColor red
+ DiamondBackgroundColor #FFFFBB
+ DiamondBorderColor red
+ StartColor black
+ EndColor black
+ BarColor red
+}
+skinparam swimlaneBorderColor black
+skinparam swimlaneTitleBackgroundColor #F7F7F7
+skinparam swimlaneTitleFontStyle bold
+|Người dùng|
+start
+:Chọn quản lý sinh viên;
+|Hệ thống|
+:Hiển thị giao diện;
+|Người dùng|
+if (Tiếp tục?) then (Có)
+switch (Thao tác?)
+case (Thêm)
+:Nhập mới;
+case (Sửa)
+:Sửa dữ liệu;
+case (Xóa)
+:Xác nhận xóa;
+endswitch
+|Hệ thống|
+:Kiểm tra trường và\nchương trình;
+if (Hợp lệ?) then (Có)
+:Cập nhật danh sách sinh\nviên;
+:Làm mới danh sách;
+else (Không)
+:Mã sinh viên bị trùng;
+endif
+else (Không)
+|Người dùng|
+:Thoát;
+endif
+stop
+@enduml

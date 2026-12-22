@@ -1,0 +1,40 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam ArrowColor red
+skinparam activity {
+ BackgroundColor #FFFFBB
+ BorderColor red
+ DiamondBackgroundColor #FFFFBB
+ DiamondBorderColor red
+ StartColor black
+ EndColor black
+ BarColor red
+}
+skinparam swimlaneBorderColor black
+skinparam swimlaneTitleBackgroundColor #F7F7F7
+skinparam swimlaneTitleFontStyle bold
+|Người dùng|
+start
+:Chọn đăng xuất;
+|Hệ thống|
+:Hiển thị giao diện;
+|Người dùng|
+if (Tiếp tục?) then (Có)
+:Chọn đăng xuất;
+|Hệ thống|
+:Kết thúc phiên trên\nthiết bị;
+if (Hợp lệ?) then (Có)
+:Xóa thông tin phiên;
+:Rời trang quản lý;
+else (Không)
+:Không đọc được phiên;
+endif
+else (Không)
+|Người dùng|
+:Thoát;
+endif
+stop
+@enduml

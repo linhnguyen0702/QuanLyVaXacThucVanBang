@@ -51,6 +51,15 @@ export const api = {
     return res.json();
   },
 
+  sendGuideChatMessage: async (message, history = []) => {
+    const res = await fetch(`${API_BASE_URL}/chat/message`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message, history })
+    });
+    return res.json();
+  },
+
   register: async (userData) => {
     const res = await fetch(`${API_BASE_URL}/auth/register`, {
       method: 'POST',

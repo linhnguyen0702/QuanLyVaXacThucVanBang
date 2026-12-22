@@ -1,0 +1,72 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+left to right direction
+skinparam roundcorner 0
+skinparam monochrome true
+skinparam usecaseBackgroundColor #F1F1F1
+skinparam actorStyle stickman
+skinparam nodesep 16
+actor "Khách truy cập" as K
+actor "Sinh viên" as S
+actor "Nhà trường" as N
+actor "Quản lý (Admin)" as A
+rectangle "Hệ thống quản lý và xác thực văn bằng, chứng chỉ số" {
+usecase "Truy cập và sử dụng\nwebsite" as U0
+usecase "Đăng ký tài khoản" as U1
+usecase "Đăng nhập" as U2
+usecase "Đăng xuất" as U3
+usecase "Quản lý thông tin cá\nnhân" as U4
+usecase "Quản lý thông báo" as U5
+usecase "Quản lý văn bằng, chứng\nchỉ" as U6
+usecase "Quản lý sinh viên" as U7
+usecase "Quản lý chương trình đào\ntạo" as U8
+usecase "Quản lý trường học" as U9
+usecase "Xác thực văn bằng, chứng\nchỉ" as U10
+usecase "Quản lý thống kê" as U11
+usecase "Quản lý báo cáo" as U12
+usecase "Quản lý người dùng" as U13
+usecase "Quản lý vai trò và phân\nquyền" as U14
+usecase "Cài đặt hệ thống" as U15
+usecase "Quản lý nhật ký hệ thống" as U16
+}
+K --> U0
+S --> U0
+N --> U0
+A --> U0
+K --> U1
+A --> U1
+S --> U2
+N --> U2
+A --> U2
+S --> U3
+N --> U3
+A --> U3
+S --> U4
+N --> U4
+A --> U4
+S --> U5
+N --> U5
+A --> U5
+N --> U6
+A --> U6
+N --> U7
+A --> U7
+N --> U8
+A --> U8
+A --> U9
+K --> U10
+S --> U10
+N --> U10
+A --> U10
+N --> U11
+A --> U11
+N --> U12
+A --> U12
+A --> U13
+A --> U14
+A --> U15
+A --> U16
+@enduml

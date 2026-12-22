@@ -1,0 +1,40 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam ArrowColor red
+skinparam activity {
+ BackgroundColor #FFFFBB
+ BorderColor red
+ DiamondBackgroundColor #FFFFBB
+ DiamondBorderColor red
+ StartColor black
+ EndColor black
+ BarColor red
+}
+skinparam swimlaneBorderColor black
+skinparam swimlaneTitleBackgroundColor #F7F7F7
+skinparam swimlaneTitleFontStyle bold
+|Người dùng|
+start
+:Chọn quản lý báo cáo;
+|Hệ thống|
+:Hiển thị giao diện;
+|Người dùng|
+if (Tiếp tục?) then (Có)
+:Chọn loại báo cáo và kỳ;
+|Hệ thống|
+:Kiểm tra tiêu chí báo\ncáo;
+if (Hợp lệ?) then (Có)
+:Tổng hợp và lưu báo cáo;
+:Cập nhật lịch sử báo cáo;
+else (Không)
+:Kỳ báo cáo không hợp lệ;
+endif
+else (Không)
+|Người dùng|
+:Thoát;
+endif
+stop
+@enduml

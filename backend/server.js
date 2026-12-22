@@ -10,6 +10,14 @@ dotenv.config();
 const { initBlockchain } = require('./config/blockchain');
 initBlockchain();
 
+// Initialize local chatbot model (TF-IDF + Softmax, auto-train if needed)
+const chatbotService = require('./services/chatbot/chatbot.service');
+try {
+  chatbotService.initialize({ log: (line) => console.log(line) });
+} catch (error) {
+  console.error('[chatbot] Không khởi tạo được mô hình:', error.message);
+}
+
 // Initialize Express app
 const app = express();
 
@@ -43,6 +51,7 @@ const reportRoutes = require('./routes/report.routes');
 const logRoutes = require('./routes/log.routes');
 const notificationRoutes = require('./routes/notification.routes');
 const settingsRoutes = require('./routes/settings.routes');
+const chatRoutes = require('./routes/chat.routes');
 
 // Mount routes
 app.use('/api/auth', authRoutes);
@@ -56,6 +65,7 @@ app.use('/api/reports', reportRoutes);
 app.use('/api/logs', logRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/chat', chatRoutes);
 
 // Global Error Handler
 app.use(errorHandler);

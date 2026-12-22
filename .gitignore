@@ -38,3 +38,6 @@ Thumbs.db
 
 # Database
 *.sql.backup
+
+# Chatbot model (tự sinh khi train)
+/backend/data/chatbot/model.json

@@ -1,0 +1,48 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide methods
+skinparam monochrome true
+class User {
+ id
+ email
+ role
+}
+class School {
+ id
+ school_name
+}
+class Program {
+ id
+ school_id
+}
+class Student {
+ id
+ student_code
+}
+class Certificate {
+ id
+ certificate_code
+ certificate_hash
+ status
+}
+class VerificationLog {
+ verification_result
+}
+User "0..1" -- "*" School
+User "0..1" -- "*" Student
+School "1" -- "*" Program
+School "1" -- "*" Student
+Program "1" -- "*" Student
+Student "1" -- "*" Certificate
+Program "1" -- "*" Certificate
+School "1" -- "*" Certificate
+Certificate "0..1" -- "*" VerificationLog
+User -- Report
+User -- AuditLog
+User -- NotificationState
+User -- SystemSetting
+Role "1" -- "*" RolePermission
+@enduml

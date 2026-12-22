@@ -1,0 +1,44 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam ArrowColor red
+skinparam activity {
+ BackgroundColor #FFFFBB
+ BorderColor red
+ DiamondBackgroundColor #FFFFBB
+ DiamondBorderColor red
+ StartColor black
+ EndColor black
+ BarColor red
+}
+skinparam swimlaneBorderColor black
+skinparam swimlaneTitleBackgroundColor #F7F7F7
+skinparam swimlaneTitleFontStyle bold
+|Người dùng|
+start
+:Chọn đăng nhập;
+|Hệ thống|
+:Hiển thị giao diện;
+|Người dùng|
+if (Tiếp tục?) then (Có)
+if (Chọn cách thực hiện?) then (1)
+:Đăng nhập bằng\nemail và mật khẩu;
+else (2)
+:Đăng nhập bằng\nGoogle;
+endif
+|Hệ thống|
+:Xác thực tài khoản và\nvai trò;
+if (Hợp lệ?) then (Có)
+:Tạo JWT và lưu phiên;
+:Mở trang theo vai trò;
+else (Không)
+:Sai thông tin hoặc vai\ntrò;
+endif
+else (Không)
+|Người dùng|
+:Thoát;
+endif
+stop
+@enduml

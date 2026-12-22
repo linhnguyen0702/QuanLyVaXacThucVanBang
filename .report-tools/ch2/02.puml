@@ -1,0 +1,26 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+autonumber 1 1 "<b>0.</b>"
+skinparam monochrome true
+skinparam sequenceMessageAlign left
+skinparam sequenceParticipantBackgroundColor #E8E8E8
+skinparam sequenceLifeLineBackgroundColor white
+skinparam sequenceArrowThickness 1
+actor "Người dùng" as U
+boundary "Giao diện\ntruy cập và sử dụng\nwebsite" as G
+control "Backend API" as B
+database "MySQL" as D
+U -> G ++ : Mở giao diện
+G --> U -- : Hiển thị màn hình
+U -> G ++ : Mở trang chủ
+G -> B ++ : GET /certificates/stats/summary
+B -> B : Tải số liệu công khai
+B -> D ++ : Đếm văn bằng theo trạng thái
+D --> B -- : Số liệu tổng quan
+B --> G -- : Trả kết quả xử lý
+G --> U -- : Hiển thị trang chủ
+@enduml

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../../services/api";
 import {
   FaSearch,
@@ -34,6 +34,7 @@ import {
 } from "react-icons/fa";
 import "./GuidePage.css";
 import "../Student/StudentGuidePage.css";
+import GuideChatbot from "./GuideChatbot";
 
 const MENU_ITEMS = [
   { id: "general", icon: <FaBook />, label: "Giới thiệu chung" },
@@ -1050,7 +1051,8 @@ export default function GuidePage() {
   // ════════════════════════════════════════════════════════════════════════
   if (activeTab === "general") {
     return (
-      <div className="gp-root">
+      <>
+        <div className="gp-root">
         {toastMsg && (
           <div
             style={{
@@ -1182,7 +1184,9 @@ export default function GuidePage() {
             </div>
           </div>
         </div>
-      </div>
+        </div>
+        <GuideChatbot activeTab="general" />
+      </>
     );
   }
 
@@ -1231,7 +1235,8 @@ export default function GuidePage() {
         ];
 
     return (
-      <main className="student-guide">
+      <>
+        <main className="student-guide">
         {toastMsg && (
           <div
             style={{
@@ -1348,7 +1353,9 @@ export default function GuidePage() {
             <aside className="gp-sidebar">{renderSidebarOtherCards()}</aside>
           </div>
         </div>
-      </main>
+        </main>
+        <GuideChatbot activeTab={activeTab} />
+      </>
     );
   }
 
@@ -1425,6 +1432,7 @@ export default function GuidePage() {
           </div>
         </div>
       </div>
+      <GuideChatbot activeTab={activeTab} />
     </div>
   );
 }

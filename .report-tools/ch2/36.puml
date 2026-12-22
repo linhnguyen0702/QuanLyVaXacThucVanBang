@@ -1,0 +1,40 @@
+@startuml
+skinparam dpi 155
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam ArrowColor red
+skinparam activity {
+ BackgroundColor #FFFFBB
+ BorderColor red
+ DiamondBackgroundColor #FFFFBB
+ DiamondBorderColor red
+ StartColor black
+ EndColor black
+ BarColor red
+}
+skinparam swimlaneBorderColor black
+skinparam swimlaneTitleBackgroundColor #F7F7F7
+skinparam swimlaneTitleFontStyle bold
+|Người dùng|
+start
+:Chọn quản lý thống kê;
+|Hệ thống|
+:Hiển thị giao diện;
+|Người dùng|
+if (Tiếp tục?) then (Có)
+:Chọn phạm vi thống kê;
+|Hệ thống|
+:Xác định phạm vi dữ liệu;
+if (Hợp lệ?) then (Có)
+:Tổng hợp theo trạng thái;
+:Vẽ biểu đồ thống kê;
+else (Không)
+:Không tải được thống kê;
+endif
+else (Không)
+|Người dùng|
+:Thoát;
+endif
+stop
+@enduml
